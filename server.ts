@@ -949,7 +949,13 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const distDir = path.resolve(__dirname, 'dist');
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' &&
+      fs.existsSync(path.resolve(distDir, 'index.html')));
+
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -980,7 +986,6 @@ async function startServer() {
       }
     });
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir, { index: false }));
     app.get('*', (_req: Request, res: Response) => {
       const indexPath = path.resolve(distDir, 'index.html');
