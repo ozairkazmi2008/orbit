@@ -155,7 +155,12 @@ export function ImposterverseRoot({
               gameState={game.gameState}
               currentUid={currentUser.uid}
               clockOffsetMs={game.clockOffsetMs}
+              subscribeMotion={game.subscribeMotion}
               onMove={game.sendMove}
+              onToggleDoor={game.toggleDoor}
+              onEnterVent={game.enterVent}
+              onMoveVent={game.moveVent}
+              onExitVent={game.exitVent}
               onCompleteTask={game.completeTask}
               onEliminatePlayer={game.eliminatePlayer}
               onInvestigatePlayer={game.investigatePlayer}
@@ -211,7 +216,7 @@ export function ImposterverseRoot({
                 <h2 className="font-display text-lg font-extrabold tracking-tight text-white">
                   IMPOSTERVERSE
                 </h2>
-                <p className="text-[11px] text-amber-300 font-medium">Orbit Station 01 · Live Multiplayer</p>
+                <p className="text-[11px] text-amber-300 font-medium">Orbit Skeld Cruiser · Live Multiplayer</p>
               </div>
             </div>
 
@@ -506,7 +511,7 @@ export function ImposterverseRoot({
             <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
               <div className="p-3 rounded-2xl bg-[#0E1117] border border-amber-500/30">
                 <p className="font-bold text-amber-300 mb-1">CREWMATE</p>
-                <p>Explore Orbit Station 01 and complete your 4 assigned interactive station missions. Call Emergency Meetings or report bodies to vote out suspects.</p>
+                <p>Explore the Orbit Skeld Cruiser, operate blast doors &amp; security cameras, and complete your assigned tasks. Call Emergency Meetings or report bodies to eject suspects.</p>
               </div>
               <div className="p-3 rounded-2xl bg-[#0E1117] border border-sky-500/30">
                 <p className="font-bold text-sky-300 mb-1">DETECTIVE</p>
@@ -518,7 +523,7 @@ export function ImposterverseRoot({
               </div>
               <div className="p-3 rounded-2xl bg-[#0E1117] border border-red-500/30">
                 <p className="font-bold text-red-400 mb-1">IMPOSTER</p>
-                <p>Trigger Reactor, Power, Comms, or Navigation sabotages and eliminate crewmates cleanly until Imposters reach parity or Reactor hits zero.</p>
+                <p>Slip through vents, trigger Reactor, O2, Electrical, Comms, or Navigation sabotages, and eliminate crewmates cleanly until Imposters reach parity or Reactor/O2 hits zero.</p>
               </div>
             </div>
           </div>

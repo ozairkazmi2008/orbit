@@ -134,7 +134,7 @@ export function MeetingVotingView({
           {lastSummary.ejectedUid ? (
             <>
               <h3 className="font-display text-xl font-extrabold text-white">
-                {lastSummary.ejectedName} was ejected from Orbit Station 01.
+                {lastSummary.ejectedName} was ejected from Orbit Skeld Cruiser.
               </h3>
               <p className="text-xs font-semibold text-amber-300">
                 {lastSummary.ejectedRole

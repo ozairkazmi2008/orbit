@@ -84,7 +84,7 @@ export function RoleRevealOverlay({
           )}
 
         <div className="text-xs text-slate-400 font-mono tabular-nums">
-          Deploying to Orbit Station 01 in <span className="text-white font-bold">{secLeft}s</span>...
+          Deploying to Orbit Skeld Cruiser in <span className="text-white font-bold">{secLeft}s</span>...
         </div>
       </div>
     </div>

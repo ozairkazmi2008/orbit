@@ -24,6 +24,15 @@ export interface GameNotice {
   message: string;
 }
 
+export interface RemoteMotionFrame {
+  uid: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+}
+
 function getWsUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws/imposterverse`;
@@ -50,7 +59,7 @@ async function gamingFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export function useImposterverse(uid: string) {
+export function useImposterverse(_uid: string) {
   const [gameState, setGameState] = React.useState<ClientGameState | null>(null);
   const [publicRooms, setPublicRooms] = React.useState<PublicRoomSummary[]>([]);
   const [activeSession, setActiveSession] = React.useState<ActiveSessionSummary | null>(null);
@@ -66,6 +75,19 @@ export function useImposterverse(uid: string) {
   const reconnectAttemptRef = React.useRef(0);
   const disposedRef = React.useRef(false);
   const lastMoveSentAtRef = React.useRef(0);
+  const motionListenersRef = React.useRef<Set<(frame: RemoteMotionFrame) => void>>(new Set());
+  const latestStateRef = React.useRef<ClientGameState | null>(null);
+
+  React.useEffect(() => {
+    latestStateRef.current = gameState;
+  }, [gameState]);
+
+  const subscribeMotion = React.useCallback((listener: (frame: RemoteMotionFrame) => void) => {
+    motionListenersRef.current.add(listener);
+    return () => {
+      motionListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const pushNotice = React.useCallback((tone: GameNotice['tone'], message: string) => {
     setNotice({ id: `${Date.now()}_${Math.random()}`, tone, message });
@@ -168,16 +190,35 @@ export function useImposterverse(uid: string) {
       }
 
       if (msg.event === 'player:moved') {
-        const patch = msg.payload as { uid: string; x: number; y: number };
-        setGameState((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            players: prev.players.map((p) =>
-              p.uid === patch.uid ? { ...p, x: patch.x, y: patch.y } : p
-            ),
-          };
-        });
+        const patch = msg.payload as {
+          uid: string;
+          x: number;
+          y: number;
+          vx?: number;
+          vy?: number;
+          facing?: number;
+        };
+        const frame: RemoteMotionFrame = {
+          uid: patch.uid,
+          x: patch.x,
+          y: patch.y,
+          vx: patch.vx ?? 0,
+          vy: patch.vy ?? 0,
+          facing: patch.facing ?? 0,
+        };
+        // Mutate latest state snapshot in place for zero-churn 60fps RAF proximity checks
+        const cur = latestStateRef.current;
+        if (cur) {
+          const target = cur.players.find((p) => p.uid === frame.uid);
+          if (target) {
+            target.x = frame.x;
+            target.y = frame.y;
+            target.vx = frame.vx;
+            target.vy = frame.vy;
+            target.facing = frame.facing;
+          }
+        }
+        motionListenersRef.current.forEach((cb) => cb(frame));
         return;
       }
 
@@ -241,7 +282,6 @@ export function useImposterverse(uid: string) {
     };
   }, [connectWebSocket, refreshRoomsAndSession]);
 
-  // Periodically refresh public rooms while browsing Home screen
   React.useEffect(() => {
     if (gameState) return;
     const handle = window.setInterval(() => {
@@ -325,7 +365,6 @@ export function useImposterverse(uid: string) {
         await gamingFetch('/api/gaming/rooms/leave', { method: 'POST' });
       }
     } catch {
-      // Fallback REST cleanup
       await gamingFetch('/api/gaming/rooms/leave', { method: 'POST' }).catch(() => undefined);
     } finally {
       setGameState(null);
@@ -335,23 +374,26 @@ export function useImposterverse(uid: string) {
   }, [refreshRoomsAndSession, sendWs]);
 
   const sendMove = React.useCallback(
-    (x: number, y: number, force = false) => {
-      // Immediate optimistic local update for crisp movement
-      setGameState((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          players: prev.players.map((p) => (p.uid === uid ? { ...p, x, y } : p)),
-        };
-      });
+    (x: number, y: number, vx = 0, vy = 0, facing = 0, force = false) => {
       const now = performance.now();
-      if (!force && now - lastMoveSentAtRef.current < 55) return;
+      if (!force && now - lastMoveSentAtRef.current < 48) return;
       lastMoveSentAtRef.current = now;
       if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ event: 'player:move', payload: { x, y } }));
+        wsRef.current.send(
+          JSON.stringify({
+            event: 'player:move',
+            payload: {
+              x: Math.round(x * 10) / 10,
+              y: Math.round(y * 10) / 10,
+              vx: Math.round(vx),
+              vy: Math.round(vy),
+              facing: Number(facing.toFixed(3)),
+            },
+          })
+        );
       }
     },
-    [uid]
+    []
   );
 
   return {
@@ -364,6 +406,7 @@ export function useImposterverse(uid: string) {
     error,
     notice,
     clockOffsetMs,
+    subscribeMotion,
     clearError: () => setError(null),
     clearNotice: () => setNotice(null),
     refreshRoomsAndSession,
@@ -384,6 +427,10 @@ export function useImposterverse(uid: string) {
     startMatch: () => sendWs('room:start'),
     returnToLobby: () => sendWs('room:return_lobby'),
     sendMove,
+    toggleDoor: (doorId: string) => sendWs('door:toggle', { doorId }),
+    enterVent: (ventId: string) => sendWs('vent:enter', { ventId }),
+    moveVent: (targetVentId: string) => sendWs('vent:move', { targetVentId }),
+    exitVent: () => sendWs('vent:exit'),
     completeTask: (taskId: TaskId) => sendWs('task:complete', { taskId }),
     eliminatePlayer: (targetUid: string) => sendWs('player:eliminate', { targetUid }),
     investigatePlayer: (targetUid: string) => sendWs('detective:investigate', { targetUid }),

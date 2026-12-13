@@ -1,18 +1,21 @@
 import crypto from 'crypto';
 import {
-  ALL_WALKABLE_RECTS,
+  createInitialDoorsState,
   DEFAULT_ROOM_SETTINGS,
   EMERGENCY_BUTTON_POS,
   filterInGameText,
-  getRoomAtPosition,
+  getZoneLabelAtPosition,
   MAP_HEIGHT,
   MAP_WIDTH,
+  ORBIT_STATION_MAP,
+  PLAYER_RADIUS,
   PLAYER_SPAWN_X,
   PLAYER_SPAWN_Y,
-  resolveStationMovement,
+  resolveCircleMovement,
   SABOTAGE_NODES,
   STATION_TASKS,
   SUIT_COLORS,
+  VENT_NETWORK,
   type ActiveSabotageState,
   type ClientGameState,
   type DetectiveClue,
@@ -30,6 +33,7 @@ import {
   type SabotageType,
   type TaskId,
 } from '../shared/imposterverse.ts';
+import type { DoorRuntimeState } from '../src/map/types.ts';
 
 export interface VerifiedPlayerIdentity {
   uid: string;
@@ -53,6 +57,10 @@ interface InternalPlayer {
   role: GameRole | null;
   x: number;
   y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+  inVentId: string | null;
   lastMoveAt: number;
   assignedTasks: Array<{ taskId: TaskId; completed: boolean }>;
   tasksCompletedCount: number;
@@ -88,6 +96,7 @@ interface InternalRoom {
   settings: RoomSettings;
   players: Map<string, InternalPlayer>;
   kickedUids: Set<string>;
+  doors: Record<string, DoorRuntimeState>;
   bodies: PlayerBodyMarker[];
   activeSabotage: ActiveSabotageState | null;
   meetingBanner: MeetingBanner | null;
@@ -119,7 +128,10 @@ export class GameActionError extends Error {
 
 export interface OutboundEmitter {
   sendToUser: (uid: string, event: string, payload: unknown) => void;
-  sendToRoom: (room: InternalRoom, eventBuilder: (viewerUid: string) => { event: string; payload: unknown }) => void;
+  sendToRoom: (
+    room: InternalRoom,
+    eventBuilder: (viewerUid: string) => { event: string; payload: unknown }
+  ) => void;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -130,6 +142,8 @@ const LOBBY_DISCONNECT_GRACE_MS = 45_000;
 const EMPTY_LOBBY_TTL_MS = 120_000;
 const EMPTY_MATCH_TTL_MS = 300_000;
 const EXPIRED_TOMBSTONE_TTL_MS = 15 * 60_000;
+
+const CAFETERIA_SPAWNS = ORBIT_STATION_MAP.spawns.filter((s) => s.roomId === 'cafeteria');
 
 function shuffleSecure<T>(items: T[]): T[] {
   const arr = [...items];
@@ -146,11 +160,18 @@ function dist(x1: number, y1: number, x2: number, y2: number): number {
   return Math.hypot(x2 - x1, y2 - y1);
 }
 
-function getSpawnPosition(index: number, total: number): { x: number; y: number } {
-  const angle = (index / Math.max(1, total)) * Math.PI * 2;
-  const rx = Math.round(PLAYER_SPAWN_X + Math.cos(angle) * 58);
-  const ry = Math.round(PLAYER_SPAWN_Y + Math.sin(angle) * 32);
-  return resolveStationMovement(PLAYER_SPAWN_X, PLAYER_SPAWN_Y, rx, ry);
+function getSpawnPosition(
+  index: number,
+  doors: Record<string, DoorRuntimeState>
+): { x: number; y: number } {
+  const pool = CAFETERIA_SPAWNS.length > 0 ? CAFETERIA_SPAWNS : ORBIT_STATION_MAP.spawns;
+  const slot = pool[index % pool.length];
+  const ring = Math.floor(index / pool.length);
+  const target = {
+    x: slot.position.x + ring * 18,
+    y: slot.position.y + ring * 18,
+  };
+  return resolveCircleMovement(slot.position, target, PLAYER_RADIUS, ORBIT_STATION_MAP, doors);
 }
 
 export class ImposterverseEngine {
@@ -229,7 +250,6 @@ export class ImposterverseEngine {
   private tick(): void {
     const now = Date.now();
 
-    // Purge old tombstones
     for (const [code, ts] of this.expiredCodes.entries()) {
       if (now - ts > EXPIRED_TOMBSTONE_TTL_MS) this.expiredCodes.delete(code);
     }
@@ -240,10 +260,13 @@ export class ImposterverseEngine {
     for (const room of Array.from(this.rooms.values())) {
       let dirty = false;
 
-      // Cleanup disconnected players in lobby after grace period
       if (room.phase === 'lobby' || room.phase === 'results') {
         for (const p of Array.from(room.players.values())) {
-          if (!p.connected && p.disconnectedAt && now - p.disconnectedAt > LOBBY_DISCONNECT_GRACE_MS) {
+          if (
+            !p.connected &&
+            p.disconnectedAt &&
+            now - p.disconnectedAt > LOBBY_DISCONNECT_GRACE_MS
+          ) {
             this.removePlayerFromRoomInternal(room, p.uid, false);
             dirty = true;
           }
@@ -252,7 +275,6 @@ export class ImposterverseEngine {
 
       if (!this.rooms.has(room.roomId)) continue;
 
-      // Empty room cleanup
       const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
       if (connectedCount === 0) {
         if (!room.emptySince) room.emptySince = now;
@@ -265,7 +287,6 @@ export class ImposterverseEngine {
         room.emptySince = null;
       }
 
-      // Phase timers
       if (room.phase === 'role_reveal' && room.phaseEndsAt && now >= room.phaseEndsAt) {
         this.enterPlayingPhase(room, true);
         dirty = true;
@@ -275,10 +296,11 @@ export class ImposterverseEngine {
           room.activeSabotage.expiresAt !== null &&
           now >= room.activeSabotage.expiresAt
         ) {
+          const node = SABOTAGE_NODES[room.activeSabotage.type];
           this.finishMatch(
             room,
             'imposter',
-            'Critical Reactor Overload reached zero before the crew could stabilize it.'
+            `${node?.label || 'Critical Sabotage'} reached zero before the crew could repair it.`
           );
           dirty = true;
         }
@@ -365,7 +387,6 @@ export class ImposterverseEngine {
     identity: VerifiedPlayerIdentity,
     opts: { roomName?: string; visibility?: RoomVisibility; maxPlayers?: number }
   ): ClientGameState {
-    // Cleanly exit previous lobby if user was sitting in one
     const existingRoomId = this.userRoomMap.get(identity.uid);
     if (existingRoomId) {
       const existing = this.rooms.get(existingRoomId);
@@ -385,7 +406,7 @@ export class ImposterverseEngine {
     const roomName =
       rawName.length >= 2
         ? rawName.slice(0, 36)
-        : `${identity.displayName.split(' ')[0]}'s Station`;
+        : `${identity.displayName.split(' ')[0]}'s Cruiser`;
 
     const maxPlayers = Math.max(4, Math.min(10, Math.round(Number(opts.maxPlayers) || 8)));
     const roomId = crypto.randomUUID();
@@ -412,6 +433,7 @@ export class ImposterverseEngine {
       },
       players: new Map(),
       kickedUids: new Set(),
+      doors: createInitialDoorsState(),
       bodies: [],
       activeSabotage: null,
       meetingBanner: null,
@@ -455,6 +477,10 @@ export class ImposterverseEngine {
       role: null,
       x: PLAYER_SPAWN_X,
       y: PLAYER_SPAWN_Y,
+      vx: 0,
+      vy: 0,
+      facing: 0,
+      inVentId: null,
       lastMoveAt: 0,
       assignedTasks: [],
       tasksCompletedCount: 0,
@@ -510,7 +536,6 @@ export class ImposterverseEngine {
 
     const existingPlayer = room.players.get(identity.uid);
     if (existingPlayer) {
-      // Allow seamless reconnect if disconnected; reject duplicate manual join if already active
       if (!existingPlayer.connected) {
         existingPlayer.connected = true;
         existingPlayer.disconnectedAt = null;
@@ -538,7 +563,6 @@ export class ImposterverseEngine {
       );
     }
 
-    // Leave any prior lobby if switching rooms
     const prevRoomId = this.userRoomMap.get(identity.uid);
     if (prevRoomId && prevRoomId !== roomId) {
       const prev = this.rooms.get(prevRoomId);
@@ -594,12 +618,13 @@ export class ImposterverseEngine {
 
     p.connected = false;
     p.disconnectedAt = Date.now();
+    p.vx = 0;
+    p.vy = 0;
 
     const anyConnected = Array.from(room.players.values()).some((pl) => pl.connected);
     if (!anyConnected) {
       room.emptySince = Date.now();
     } else if (room.hostUid === uid) {
-      // Transfer host safely to a connected player if in lobby or if host disconnected
       const nextHost = Array.from(room.players.values()).find((pl) => pl.connected && pl.uid !== uid);
       if (nextHost && room.phase === 'lobby') {
         room.hostUid = nextHost.uid;
@@ -646,7 +671,6 @@ export class ImposterverseEngine {
       }
 
       if (room.phase !== 'lobby' && room.phase !== 'results' && removed) {
-        // Active match: check if win condition triggered by player departure
         this.checkWinConditions(room);
       }
 
@@ -794,7 +818,6 @@ export class ImposterverseEngine {
     const count = playerList.length;
     const shuffled = shuffleSecure(playerList);
 
-    // Balanced role distribution per specification
     const imposterCount = count >= 9 ? 2 : 1;
     const includeDoctor = count >= 5;
     const includeDetective = count >= 4;
@@ -805,6 +828,7 @@ export class ImposterverseEngine {
     room.phase = 'role_reveal';
     room.phaseEndsAt = now + ROLE_REVEAL_MS;
     room.votingUnlockedAt = null;
+    room.doors = createInitialDoorsState();
     room.bodies = [];
     room.activeSabotage = null;
     room.meetingBanner = null;
@@ -827,12 +851,16 @@ export class ImposterverseEngine {
       }
 
       const taskSample = shuffleSecure(STATION_TASKS)
-        .slice(0, 4)
+        .slice(0, 5)
         .map((t) => ({ taskId: t.id, completed: false }));
 
       p.role = role;
       p.alive = true;
       p.ejectedByVote = false;
+      p.inVentId = null;
+      p.vx = 0;
+      p.vy = 0;
+      p.facing = 0;
       p.assignedTasks = taskSample;
       p.tasksCompletedCount = 0;
       p.meetingsLeft = room.settings.maxMeetingsPerPlayer;
@@ -849,9 +877,8 @@ export class ImposterverseEngine {
       p.investigationsCount = 0;
     });
 
-    // Position everyone around Command Centre spawn
     playerList.forEach((p, idx) => {
-      const pos = getSpawnPosition(idx, playerList.length);
+      const pos = getSpawnPosition(idx, room.doors);
       p.x = pos.x;
       p.y = pos.y;
     });
@@ -865,13 +892,17 @@ export class ImposterverseEngine {
     room.meetingBanner = null;
     room.votes.clear();
     room.revoteCandidates = null;
+    room.doors = createInitialDoorsState();
     room.emergencyCooldownEndsAt = now + room.settings.emergencyCooldownSec * 1000;
 
     const list = Array.from(room.players.values());
     list.forEach((p, idx) => {
-      const pos = getSpawnPosition(idx, list.length);
+      const pos = getSpawnPosition(idx, room.doors);
       p.x = pos.x;
       p.y = pos.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.inVentId = null;
       if (p.role === 'imposter') {
         const cd = initialRound
           ? Math.max(12, Math.round(room.settings.killCooldownSec * 0.7))
@@ -893,19 +924,31 @@ export class ImposterverseEngine {
     this.enterPlayingPhase(room, false);
   }
 
-  movePlayer(uid: string, nextX: number, nextY: number): void {
+  movePlayer(
+    uid: string,
+    nextX: number,
+    nextY: number,
+    vx = 0,
+    vy = 0,
+    facing = 0
+  ): void {
     const { room, player } = this.requireRoomAndPlayer(uid);
     if (room.phase !== 'playing') return;
-    if (typeof nextX !== 'number' || typeof nextY !== 'number' || !Number.isFinite(nextX) || !Number.isFinite(nextY)) {
+    if (player.inVentId) return;
+    if (
+      typeof nextX !== 'number' ||
+      typeof nextY !== 'number' ||
+      !Number.isFinite(nextX) ||
+      !Number.isFinite(nextY)
+    ) {
       return;
     }
 
     const now = Date.now();
-    // Anti-teleport sanity cap: max ~280px per step for normal alive players
     const dx = nextX - player.x;
     const dy = nextY - player.y;
     const stepDist = Math.hypot(dx, dy);
-    const maxStep = player.alive ? 220 : 320;
+    const maxStep = player.alive ? 260 : 360;
     let clampedTargetX = nextX;
     let clampedTargetY = nextY;
     if (stepDist > maxStep && stepDist > 0) {
@@ -914,27 +957,117 @@ export class ImposterverseEngine {
     }
 
     if (player.alive) {
-      const resolved = resolveStationMovement(player.x, player.y, clampedTargetX, clampedTargetY);
+      const resolved = resolveCircleMovement(
+        { x: player.x, y: player.y },
+        { x: clampedTargetX, y: clampedTargetY },
+        PLAYER_RADIUS,
+        ORBIT_STATION_MAP,
+        room.doors
+      );
       player.x = resolved.x;
       player.y = resolved.y;
     } else {
-      // Eliminated spectators may float freely inside map bounds
-      player.x = Math.max(24, Math.min(MAP_WIDTH - 24, clampedTargetX));
-      player.y = Math.max(24, Math.min(MAP_HEIGHT - 24, clampedTargetY));
+      player.x = Math.max(40, Math.min(MAP_WIDTH - 40, clampedTargetX));
+      player.y = Math.max(40, Math.min(MAP_HEIGHT - 40, clampedTargetY));
     }
+
+    player.vx = Number.isFinite(vx) ? Math.max(-600, Math.min(600, vx)) : 0;
+    player.vy = Number.isFinite(vy) ? Math.max(-600, Math.min(600, vy)) : 0;
+    player.facing = Number.isFinite(facing) ? facing : player.facing;
     player.lastMoveAt = now;
 
-    // Broadcast compact delta position update to active viewers
     for (const viewer of room.players.values()) {
       if (!viewer.connected || viewer.uid === uid) continue;
-      // Do not reveal dead spectator positions to alive players
       if (!player.alive && viewer.alive) continue;
       this.emitter.sendToUser(viewer.uid, 'player:moved', {
         uid: player.uid,
         x: player.x,
         y: player.y,
+        vx: player.vx,
+        vy: player.vy,
+        facing: player.facing,
       });
     }
+  }
+
+  toggleDoor(uid: string, doorId: string): void {
+    const { room, player } = this.requireRoomAndPlayer(uid);
+    if (room.phase !== 'playing' && room.phase !== 'lobby') return;
+    if (!player.alive || player.inVentId) return;
+
+    const door = ORBIT_STATION_MAP.doors.find((d) => d.id === doorId);
+    if (!door) {
+      throw new GameActionError('INVALID_DOOR', 'Blast door not found.');
+    }
+    const cx = door.bounds.x + door.bounds.w / 2;
+    const cy = door.bounds.y + door.bounds.h / 2;
+    const maxRange = Math.max(door.bounds.w, door.bounds.h) * 0.55 + 95;
+    if (dist(player.x, player.y, cx, cy) > maxRange) {
+      throw new GameActionError('OUT_OF_RANGE', 'Move closer to toggle that blast door.');
+    }
+
+    const st = room.doors[doorId] || { isOpen: door.defaultOpen, openProgress: door.defaultOpen ? 1 : 0 };
+    const nextOpen = !st.isOpen;
+    room.doors[doorId] = { isOpen: nextOpen, openProgress: nextOpen ? 1 : 0 };
+    this.broadcastRoomState(room);
+  }
+
+  ventEnter(uid: string, ventId: string): void {
+    const { room, player } = this.requireRoomAndPlayer(uid);
+    if (room.phase !== 'playing') {
+      throw new GameActionError('INVALID_PHASE', 'Vents can only be used during active play.');
+    }
+    if (!player.alive || player.role !== 'imposter') {
+      throw new GameActionError('FORBIDDEN', 'Only active Imposters can use station vents.');
+    }
+    if (player.inVentId) return;
+
+    const vent = VENT_NETWORK.find((v) => v.id === ventId);
+    if (!vent) {
+      throw new GameActionError('INVALID_VENT', 'Vent hatch not found.');
+    }
+    if (dist(player.x, player.y, vent.x, vent.y) > 125) {
+      throw new GameActionError('OUT_OF_RANGE', 'Move closer to the vent hatch.');
+    }
+
+    player.inVentId = vent.id;
+    player.x = vent.x;
+    player.y = vent.y;
+    player.vx = 0;
+    player.vy = 0;
+    this.broadcastRoomState(room);
+  }
+
+  ventMove(uid: string, targetVentId: string): void {
+    const { room, player } = this.requireRoomAndPlayer(uid);
+    if (room.phase !== 'playing' || !player.alive || player.role !== 'imposter') {
+      throw new GameActionError('FORBIDDEN', 'Cannot shift vents right now.');
+    }
+    if (!player.inVentId) return;
+
+    const current = VENT_NETWORK.find((v) => v.id === player.inVentId);
+    const target = VENT_NETWORK.find((v) => v.id === targetVentId);
+    if (!current || !target || !current.connectedTo.includes(target.id)) {
+      throw new GameActionError('INVALID_VENT', 'Target vent is not connected to this shaft.');
+    }
+
+    player.inVentId = target.id;
+    player.x = target.x;
+    player.y = target.y;
+    player.vx = 0;
+    player.vy = 0;
+    this.broadcastRoomState(room);
+  }
+
+  ventExit(uid: string): void {
+    const { room, player } = this.requireRoomAndPlayer(uid);
+    if (room.phase !== 'playing' || !player.alive || player.role !== 'imposter') return;
+    if (!player.inVentId) return;
+
+    player.inVentId = null;
+    player.vx = 0;
+    player.vy = 0;
+    this.broadcastRoomState(room);
   }
 
   completeTask(uid: string, taskId: TaskId): void {
@@ -958,7 +1091,7 @@ export class ImposterverseEngine {
     }
 
     const def = STATION_TASKS.find((t) => t.id === taskId);
-    if (!def || dist(player.x, player.y, def.x, def.y) > 150) {
+    if (!def || dist(player.x, player.y, def.x, def.y) > Math.max(155, def.radius + 75)) {
       throw new GameActionError('OUT_OF_RANGE', 'Move closer to the task terminal to complete it.');
     }
 
@@ -976,8 +1109,8 @@ export class ImposterverseEngine {
     if (room.phase !== 'playing') {
       throw new GameActionError('INVALID_PHASE', 'Cannot eliminate outside active play.');
     }
-    if (!imposter.alive || imposter.role !== 'imposter') {
-      throw new GameActionError('FORBIDDEN', 'Only an active Imposter can perform an elimination.');
+    if (!imposter.alive || imposter.role !== 'imposter' || imposter.inVentId) {
+      throw new GameActionError('FORBIDDEN', 'Only an active Imposter outside vents can eliminate.');
     }
     const now = Date.now();
     if (now < imposter.killCooldownEndsAt) {
@@ -986,19 +1119,19 @@ export class ImposterverseEngine {
     }
 
     const target = room.players.get(targetUid);
-    if (!target || !target.alive || target.role === 'imposter') {
+    if (!target || !target.alive || target.role === 'imposter' || target.inVentId) {
       throw new GameActionError('INVALID_TARGET', 'Target cannot be eliminated.');
     }
-    if (dist(imposter.x, imposter.y, target.x, target.y) > 135) {
+    if (dist(imposter.x, imposter.y, target.x, target.y) > 150) {
       throw new GameActionError('OUT_OF_RANGE', 'Move closer to the target to eliminate.');
     }
 
-    // Check if an alive Doctor is currently protecting this target
     const protectingDoctor = Array.from(room.players.values()).find(
       (p) => p.alive && p.role === 'doctor' && p.doctorProtectedUid === target.uid
     );
     if (protectingDoctor) {
-      imposter.killCooldownEndsAt = now + Math.max(12, Math.round(room.settings.killCooldownSec * 0.7)) * 1000;
+      imposter.killCooldownEndsAt =
+        now + Math.max(12, Math.round(room.settings.killCooldownSec * 0.7)) * 1000;
       protectingDoctor.savesCount += 1;
       protectingDoctor.doctorPrivateNotices.push(
         `Round ${room.round}: Your protective shield blocked an elimination attempt!`
@@ -1011,16 +1144,24 @@ export class ImposterverseEngine {
       return;
     }
 
-    // Execute elimination
     target.alive = false;
+    target.vx = 0;
+    target.vy = 0;
+    target.inVentId = null;
     imposter.eliminationsCount += 1;
     imposter.killCooldownEndsAt = now + room.settings.killCooldownSec * 1000;
-    // Move imposter slightly toward victim position (standard feel)
-    const resolved = resolveStationMovement(imposter.x, imposter.y, target.x, target.y);
+
+    const resolved = resolveCircleMovement(
+      { x: imposter.x, y: imposter.y },
+      { x: target.x, y: target.y },
+      PLAYER_RADIUS,
+      ORBIT_STATION_MAP,
+      room.doors
+    );
     imposter.x = resolved.x;
     imposter.y = resolved.y;
 
-    const roomDef = getRoomAtPosition(target.x, target.y);
+    const zoneName = getZoneLabelAtPosition({ x: target.x, y: target.y }, ORBIT_STATION_MAP);
     room.bodies.push({
       id: crypto.randomUUID(),
       victimUid: target.uid,
@@ -1028,7 +1169,7 @@ export class ImposterverseEngine {
       suitColorId: target.suitColorId,
       x: target.x,
       y: target.y,
-      roomName: roomDef?.name || 'Station Corridor',
+      roomName: zoneName,
       reported: false,
     });
 
@@ -1140,7 +1281,6 @@ export class ImposterverseEngine {
       startedAt: now,
       expiresAt: node.criticalSeconds ? now + node.criticalSeconds * 1000 : null,
     };
-    // Put sabotage on cooldown across all imposters
     for (const p of room.players.values()) {
       if (p.role === 'imposter') {
         p.sabotageCooldownEndsAt = now + 28_000;
@@ -1155,14 +1295,14 @@ export class ImposterverseEngine {
     if (room.phase !== 'playing') {
       throw new GameActionError('INVALID_PHASE', 'Repairs are only available during active play.');
     }
-    if (!player.alive) {
-      throw new GameActionError('ELIMINATED', 'Eliminated players cannot repair station systems.');
+    if (!player.alive || player.inVentId) {
+      throw new GameActionError('ELIMINATED', 'Cannot repair station systems right now.');
     }
     if (!room.activeSabotage) {
       return;
     }
     const node = SABOTAGE_NODES[room.activeSabotage.type];
-    if (dist(player.x, player.y, node.x, node.y) > 155) {
+    if (dist(player.x, player.y, node.x, node.y) > 210) {
       throw new GameActionError(
         'OUT_OF_RANGE',
         `Move to ${node.roomName} to repair ${node.label}.`
@@ -1178,11 +1318,11 @@ export class ImposterverseEngine {
     if (room.phase !== 'playing') {
       throw new GameActionError('INVALID_PHASE', 'Cannot report outside active play.');
     }
-    if (!player.alive) {
-      throw new GameActionError('ELIMINATED', 'Eliminated players cannot report bodies.');
+    if (!player.alive || player.inVentId) {
+      throw new GameActionError('ELIMINATED', 'Cannot report bodies right now.');
     }
     const body = room.bodies.find(
-      (b) => !b.reported && (!bodyId || b.id === bodyId) && dist(player.x, player.y, b.x, b.y) <= 155
+      (b) => !b.reported && (!bodyId || b.id === bodyId) && dist(player.x, player.y, b.x, b.y) <= 175
     );
     if (!body) {
       throw new GameActionError('OUT_OF_RANGE', 'Move closer to an eliminated crewmate to report.');
@@ -1203,8 +1343,8 @@ export class ImposterverseEngine {
     if (room.phase !== 'playing') {
       throw new GameActionError('INVALID_PHASE', 'Emergency meetings can only be called during active play.');
     }
-    if (!player.alive) {
-      throw new GameActionError('ELIMINATED', 'Eliminated players cannot call meetings.');
+    if (!player.alive || player.inVentId) {
+      throw new GameActionError('ELIMINATED', 'Cannot call meetings right now.');
     }
     if (player.meetingsLeft <= 0) {
       throw new GameActionError('NO_MEETINGS_LEFT', 'You have used all your emergency meetings.');
@@ -1217,13 +1357,13 @@ export class ImposterverseEngine {
     if (room.activeSabotage && room.activeSabotage.expiresAt !== null) {
       throw new GameActionError(
         'SABOTAGE_ACTIVE',
-        'Resolve the Reactor Emergency before calling a standard meeting!'
+        'Resolve the critical Reactor or O2 emergency before calling a meeting!'
       );
     }
-    if (dist(player.x, player.y, EMERGENCY_BUTTON_POS.x, EMERGENCY_BUTTON_POS.y) > 155) {
+    if (dist(player.x, player.y, EMERGENCY_BUTTON_POS.x, EMERGENCY_BUTTON_POS.y) > 235) {
       throw new GameActionError(
         'OUT_OF_RANGE',
-        'Move to the Command Centre Emergency Console to call a meeting.'
+        'Move to the Cafeteria Emergency Briefing Table to call a meeting.'
       );
     }
 
@@ -1242,10 +1382,14 @@ export class ImposterverseEngine {
     room.votes.clear();
     room.revoteCandidates = null;
     room.votingUnlockedAt = now + room.settings.discussionSec * 1000;
-    room.phaseEndsAt =
-      room.votingUnlockedAt + room.settings.votingSec * 1000;
-    room.activeSabotage = null; // Clear non-critical & reactor alerts on meeting
+    room.phaseEndsAt = room.votingUnlockedAt + room.settings.votingSec * 1000;
+    room.activeSabotage = null;
     room.bodies = [];
+    for (const p of room.players.values()) {
+      p.inVentId = null;
+      p.vx = 0;
+      p.vy = 0;
+    }
     this.broadcastRoomState(room);
   }
 
@@ -1267,7 +1411,10 @@ export class ImposterverseEngine {
         throw new GameActionError('INVALID_TARGET', 'You can only vote for an active player.');
       }
       if (room.phase === 'revote' && room.revoteCandidates && !room.revoteCandidates.includes(targetUid)) {
-        throw new GameActionError('INVALID_TARGET', 'In a tie revote, select one of the tied suspects or Skip.');
+        throw new GameActionError(
+          'INVALID_TARGET',
+          'In a tie revote, select one of the tied suspects or Skip.'
+        );
       }
     }
 
@@ -1303,7 +1450,6 @@ export class ImposterverseEngine {
     const isTie = topChoices.length > 1 || maxVotes === 0;
     const isRevote = room.phase === 'revote';
 
-    // On first tie (not skip-only), allow 1 short revote
     if (isTie && !isRevote && maxVotes > 0) {
       const tiedSuspects = topChoices.filter((c) => c !== 'skip');
       if (tiedSuspects.length >= 1) {
@@ -1373,23 +1519,20 @@ export class ImposterverseEngine {
     const aliveImposters = alivePlayers.filter((p) => p.role === 'imposter');
     const aliveCrew = alivePlayers.filter((p) => p.role !== 'imposter');
 
-    // Crew Task Victory
     const crewPlayers = list.filter((p) => p.role !== 'imposter');
     const totalTasks = crewPlayers.reduce((sum, p) => sum + p.assignedTasks.length, 0);
     const completedTasks = crewPlayers.reduce((sum, p) => sum + p.tasksCompletedCount, 0);
 
     if (totalTasks > 0 && completedTasks >= totalTasks) {
-      this.finishMatch(room, 'crew', 'All station missions were completed by the crew.');
+      this.finishMatch(room, 'crew', 'All station tasks were completed by the crew.');
       return true;
     }
 
-    // All Imposters eliminated
     if (aliveImposters.length === 0) {
-      this.finishMatch(room, 'crew', 'Every Imposter aboard Orbit Station 01 was eliminated.');
+      this.finishMatch(room, 'crew', 'Every Imposter aboard the Skeld Cruiser was eliminated.');
       return true;
     }
 
-    // Imposter parity victory
     if (aliveImposters.length >= aliveCrew.length) {
       this.finishMatch(
         room,
@@ -1414,6 +1557,12 @@ export class ImposterverseEngine {
     room.votingUnlockedAt = null;
     room.activeSabotage = null;
     room.bodies = [];
+
+    for (const p of list) {
+      p.inVentId = null;
+      p.vx = 0;
+      p.vy = 0;
+    }
 
     room.results = {
       winner,
@@ -1455,6 +1604,7 @@ export class ImposterverseEngine {
     room.matchStartedAt = null;
     room.phaseEndsAt = null;
     room.votingUnlockedAt = null;
+    room.doors = createInitialDoorsState();
     room.bodies = [];
     room.activeSabotage = null;
     room.meetingBanner = null;
@@ -1473,6 +1623,10 @@ export class ImposterverseEngine {
       p.role = null;
       p.x = PLAYER_SPAWN_X;
       p.y = PLAYER_SPAWN_Y;
+      p.vx = 0;
+      p.vy = 0;
+      p.facing = 0;
+      p.inVentId = null;
       p.assignedTasks = [];
       p.tasksCompletedCount = 0;
       p.detectiveUsedThisRound = false;
@@ -1486,7 +1640,11 @@ export class ImposterverseEngine {
     this.broadcastRoomState(room);
   }
 
-  sendChatMessage(uid: string, rawText: string, channelReq?: 'lobby' | 'meeting' | 'spectator'): void {
+  sendChatMessage(
+    uid: string,
+    rawText: string,
+    _channelReq?: 'lobby' | 'meeting' | 'spectator'
+  ): void {
     const { room, player } = this.requireRoomAndPlayer(uid);
     const clean = filterInGameText(rawText);
     if (!clean) return;
@@ -1494,7 +1652,10 @@ export class ImposterverseEngine {
     const now = Date.now();
     player.chatTimestamps = player.chatTimestamps.filter((t) => now - t < 10_000);
     if (player.chatTimestamps.length >= 6) {
-      throw new GameActionError('RATE_LIMITED', 'Slow down — please wait a few seconds before sending another message.');
+      throw new GameActionError(
+        'RATE_LIMITED',
+        'Slow down — please wait a few seconds before sending another message.'
+      );
     }
     player.chatTimestamps.push(now);
 
@@ -1502,10 +1663,14 @@ export class ImposterverseEngine {
     if (room.phase === 'lobby' || room.phase === 'results') {
       channel = 'lobby';
     } else if (!player.alive) {
-      // Eliminated players are strictly restricted to spectator channel so they cannot leak secrets
       channel = 'spectator';
-    } else if (room.phase === 'meeting' || room.phase === 'voting' || room.phase === 'revote' || room.phase === 'vote_result') {
-      channel = channelReq === 'spectator' ? 'meeting' : 'meeting';
+    } else if (
+      room.phase === 'meeting' ||
+      room.phase === 'voting' ||
+      room.phase === 'revote' ||
+      room.phase === 'vote_result'
+    ) {
+      channel = 'meeting';
     } else {
       throw new GameActionError(
         'CHAT_RESTRICTED',
@@ -1545,12 +1710,15 @@ export class ImposterverseEngine {
     const commsSabotaged = room.activeSabotage?.type === 'comms';
 
     const playersPublic: GamePlayerPublic[] = list.map((p) => {
-      const canSeePosition = p.alive || (viewer && !viewer.alive) || room.phase === 'results';
+      const isSelf = p.uid === viewerUid;
+      const hiddenInVent = Boolean(p.inVentId) && !isSelf;
+      const canSeePosition =
+        !hiddenInVent && (p.alive || (viewer && !viewer.alive) || room.phase === 'results');
       const showRole =
         room.phase === 'results' ||
         (p.ejectedByVote && room.settings.revealRolesOnEject) ||
         (viewer?.role === 'imposter' && p.role === 'imposter') ||
-        p.uid === viewerUid;
+        isSelf;
 
       return {
         uid: p.uid,
@@ -1563,6 +1731,10 @@ export class ImposterverseEngine {
         alive: p.alive,
         x: canSeePosition ? p.x : -999,
         y: canSeePosition ? p.y : -999,
+        vx: canSeePosition ? p.vx : 0,
+        vy: canSeePosition ? p.vy : 0,
+        facing: canSeePosition ? p.facing : 0,
+        inVentId: isSelf ? p.inVentId : null,
         meetingsLeft: p.meetingsLeft,
         tasksCompletedCount: p.tasksCompletedCount,
         tasksTotalCount: p.assignedTasks.length,
@@ -1579,6 +1751,11 @@ export class ImposterverseEngine {
 
     const canSeeSpectator = Boolean((viewer && !viewer.alive) || room.phase === 'results');
 
+    const doorsOpen: Record<string, boolean> = {};
+    for (const [id, st] of Object.entries(room.doors)) {
+      doorsOpen[id] = st.isOpen;
+    }
+
     return {
       roomId: room.roomId,
       code: room.code,
@@ -1593,6 +1770,7 @@ export class ImposterverseEngine {
       settings: { ...room.settings },
       players: playersPublic,
       bodies: room.bodies.map((b) => ({ ...b })),
+      doorsOpen,
       activeSabotage: room.activeSabotage ? { ...room.activeSabotage } : null,
       totalCrewTasks: commsSabotaged ? 0 : totalCrewTasks,
       completedCrewTasks: commsSabotaged ? 0 : completedCrewTasks,

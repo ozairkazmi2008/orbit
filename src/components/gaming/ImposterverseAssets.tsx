@@ -1,5 +1,5 @@
 import React from 'react';
-import { SUIT_COLORS, type GameRole } from '../../../shared/imposterverse';
+import { getOrbiterColor, type GameRole } from '../../../shared/imposterverse';
 
 export function ImposterverseLogo({ size = 44 }: { size?: number }) {
   const uid = React.useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -56,7 +56,7 @@ export function CrewSuitSprite({
   facing?: 'left' | 'right';
   isSelf?: boolean;
 }) {
-  const color = SUIT_COLORS.find((c) => c.id === suitColorId) || SUIT_COLORS[0];
+  const color = getOrbiterColor(suitColorId);
 
   return (
     <svg
@@ -91,7 +91,7 @@ export function CrewSuitSprite({
         width="7"
         height="17"
         rx="3.5"
-        fill={color.shadeHex}
+        fill={color.shadow}
         stroke="#0E1117"
         strokeWidth="1.8"
       />
@@ -99,16 +99,15 @@ export function CrewSuitSprite({
       {alive ? (
         <path
           d="M15 38V19C15 12 19 8.5 25 8.5C31 8.5 35 12 35 19V38H28.5V32.5H21.5V38H15Z"
-          fill={color.bodyHex}
+          fill={color.body}
           stroke="#0E1117"
           strokeWidth="2"
           strokeLinejoin="round"
         />
       ) : (
-        /* Translucent floating ghost silhouette for eliminated spectators */
         <path
           d="M15 36V19C15 12 19 8.5 25 8.5C31 8.5 35 12 35 19V36L31 33L27 36L23 33L19 36L15 36Z"
-          fill={color.bodyHex}
+          fill={color.body}
           fillOpacity="0.6"
           stroke="#94A3B8"
           strokeWidth="1.8"
@@ -122,7 +121,7 @@ export function CrewSuitSprite({
         width="14"
         height="8.5"
         rx="4.25"
-        fill={color.visorHex}
+        fill={color.visor}
         stroke="#0E1117"
         strokeWidth="1.7"
       />
@@ -147,7 +146,7 @@ export function getRoleMeta(role: GameRole | null): {
         bgClass: 'bg-red-500/15',
         textClass: 'text-red-400',
         borderClass: 'border-red-500/40',
-        objective: 'Sabotage station systems, deceive the crew, and eliminate targets without being voted out.',
+        objective: 'Travel vents, sabotage ship systems, and eliminate crewmates without getting ejected.',
       };
     case 'detective':
       return {
@@ -156,7 +155,7 @@ export function getRoleMeta(role: GameRole | null): {
         bgClass: 'bg-sky-500/15',
         textClass: 'text-sky-300',
         borderClass: 'border-sky-500/40',
-        objective: 'Complete station tasks and secretly scan one suspect per round to uncover Imposters.',
+        objective: 'Complete ship tasks and secretly scan one suspect per round to uncover Imposters.',
       };
     case 'doctor':
       return {
@@ -174,7 +173,7 @@ export function getRoleMeta(role: GameRole | null): {
         bgClass: 'bg-amber-500/15',
         textClass: 'text-amber-300',
         borderClass: 'border-amber-500/40',
-        objective: 'Complete all assigned tasks across Orbit Station 01 and identify the Imposter.',
+        objective: 'Complete your assigned tasks across Orbit Skeld Cruiser and eject the Imposter.',
       };
   }
 }

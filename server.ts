@@ -4,14 +4,10 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import type { Request, Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import {
-  GameActionError,
-  ImposterverseEngine,
-  type VerifiedPlayerIdentity,
-} from './server/imposterverseEngine.ts';
+import type { VerifiedPlayerIdentity } from './server/imposterverseEngine.ts';
 import type { RoomVisibility, SabotageType, TaskId } from './shared/imposterverse.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -801,6 +797,21 @@ async function startServer() {
   });
 
   // ---- ORBIT GAMING / IMPOSTERVERSE AUTHORITATIVE SERVER ----
+  const distDir = path.resolve(__dirname, 'dist');
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' &&
+      fs.existsSync(path.resolve(distDir, 'index.html')));
+
+  const builtEnginePath = path.resolve(distDir, 'server', 'imposterverseEngine.mjs');
+  const engineImportUrl =
+    isProduction && fs.existsSync(builtEnginePath)
+      ? pathToFileURL(builtEnginePath).href
+      : './server/imposterverseEngine.ts';
+  const { GameActionError, ImposterverseEngine } = (await import(
+    engineImportUrl
+  )) as typeof import('./server/imposterverseEngine.ts');
+
   const userSockets = new Map<string, Set<WebSocket>>();
   const sendWsJson = (ws: WebSocket, event: string, payload: unknown) => {
     if (ws.readyState === WebSocket.OPEN) {
@@ -948,12 +959,6 @@ async function startServer() {
       sendGamingHttpError(res, err);
     }
   });
-
-  const distDir = path.resolve(__dirname, 'dist');
-  const isProduction =
-    process.env.NODE_ENV === 'production' ||
-    (process.env.NODE_ENV !== 'development' &&
-      fs.existsSync(path.resolve(distDir, 'index.html')));
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -1145,7 +1150,32 @@ async function startServer() {
             sendWsJson(ws, 'room:closed', { roomId: '', reason: 'You left the room.' });
             break;
           case 'player:move':
-            gameEngine.movePlayer(uid, Number(payload.x), Number(payload.y));
+            gameEngine.movePlayer(
+              uid,
+              Number(payload.x),
+              Number(payload.y),
+              Number(payload.vx || 0),
+              Number(payload.vy || 0),
+              Number(payload.facing || 0)
+            );
+            break;
+          case 'door:toggle':
+            if (typeof payload.doorId === 'string') {
+              gameEngine.toggleDoor(uid, payload.doorId);
+            }
+            break;
+          case 'vent:enter':
+            if (typeof payload.ventId === 'string') {
+              gameEngine.ventEnter(uid, payload.ventId);
+            }
+            break;
+          case 'vent:move':
+            if (typeof payload.targetVentId === 'string') {
+              gameEngine.ventMove(uid, payload.targetVentId);
+            }
+            break;
+          case 'vent:exit':
+            gameEngine.ventExit(uid);
             break;
           case 'task:complete':
             if (typeof payload.taskId === 'string') {
