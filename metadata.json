@@ -1,0 +1,6 @@
+{
+  "name": "ORBIT",
+  "description": "Your world. Your people. Your universe. A genuine social networking platform built around human connections, Gravity Circles, and personal Orbits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
