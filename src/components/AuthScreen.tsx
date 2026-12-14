@@ -4,6 +4,7 @@ import {
   getAdditionalUserInfo,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -13,6 +14,7 @@ import {
 import {
   ArrowRight,
   Check,
+  Compass,
   Eye,
   EyeOff,
   Loader2,
@@ -36,11 +38,12 @@ import { OrbitLogoMark } from './OrbitBrand';
 interface AuthScreenProps {
   unverifiedUser: FirebaseUser | null;
   onVerifiedRefresh: () => Promise<boolean>;
+  onContinueAsGuest?: () => void;
 }
 
 type AuthMode = 'signin' | 'register' | 'reset';
 
-export function AuthScreen({ unverifiedUser, onVerifiedRefresh }: AuthScreenProps) {
+export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGuest }: AuthScreenProps) {
   const [mode, setMode] = React.useState<AuthMode>('signin');
   const [fullName, setFullName] = React.useState('');
   const [username, setUsername] = React.useState('');
@@ -126,6 +129,27 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh }: AuthScreenProp
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGuestSignIn = async () => {
+    setError('');
+    setInfoMessage('');
+    setShowProviderSetupTip(false);
+    setLoading(true);
+    try {
+      await signInAnonymously(auth).catch(() => {});
+      trackEvent('login', { method: 'guest' });
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+      if (onContinueAsGuest) {
+        onContinueAsGuest();
+      } else {
+        localStorage.setItem('orbit_guest_mode', '1');
+        window.location.reload();
+      }
     }
   };
 
@@ -819,6 +843,15 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh }: AuthScreenProp
                       />
                     </svg>
                     Continue with Google
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleGuestSignIn}
+                    className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-[#EDE1E3] bg-white hover:bg-[#FDF5F6] text-[#1B1718] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+                  >
+                    <Compass className="w-4 h-4 text-[#C44556]" />
+                    Continue as Guest
                   </button>
                 </>
               )}

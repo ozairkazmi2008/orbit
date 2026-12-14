@@ -13,6 +13,8 @@ interface SettingsViewProps {
   allUsers: UserPublic[];
   blockedUserIds: Set<string>;
   mutedUserIds: Set<string>;
+  isGuest?: boolean;
+  onExitGuest?: () => void;
 }
 
 export function SettingsView({
@@ -22,6 +24,8 @@ export function SettingsView({
   allUsers,
   blockedUserIds,
   mutedUserIds,
+  isGuest,
+  onExitGuest,
 }: SettingsViewProps) {
   const [isPrivateAccount, setIsPrivateAccount] = React.useState(currentUser.isPrivate);
   const [allowMessagesFrom, setAllowMessagesFrom] = React.useState<'everyone' | 'following'>(
@@ -233,25 +237,35 @@ export function SettingsView({
       <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)] flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-[#1B1718]">Account session</p>
-          <p className="text-xs text-[#6E6265] mt-0.5">Signed in as {authUser.email}</p>
+          <p className="text-xs text-[#6E6265] mt-0.5">
+            {isGuest ? 'Exploring as Guest Explorer' : `Signed in as ${authUser.email}`}
+          </p>
           {resetMsg && <p className="mt-1 text-xs text-[#C44556]">{resetMsg}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          {!isGuest && (
+            <button
+              type="button"
+              onClick={() => void handleSendPasswordReset()}
+              className="px-3.5 py-2 rounded-xl border border-[#EDE1E3] hover:bg-[#FDF5F6] text-xs font-medium text-[#1B1718] inline-flex items-center gap-1.5"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Reset password
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void handleSendPasswordReset()}
-            className="px-3.5 py-2 rounded-xl border border-[#EDE1E3] hover:bg-[#FDF5F6] text-xs font-medium text-[#1B1718] inline-flex items-center gap-1.5"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            Reset password
-          </button>
-          <button
-            type="button"
-            onClick={() => void signOut(auth)}
+            onClick={() => {
+              if (isGuest && onExitGuest) {
+                onExitGuest();
+              } else {
+                void signOut(auth);
+              }
+            }}
             className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-medium text-red-700 inline-flex items-center gap-1.5"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sign out
+            {isGuest ? 'Sign in / Create Account' : 'Sign out'}
           </button>
         </div>
       </div>

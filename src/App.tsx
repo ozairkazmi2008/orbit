@@ -1,6 +1,7 @@
 import React from 'react';
-import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
 import {
+  Timestamp,
   collection,
   doc,
   limit,
@@ -67,7 +68,37 @@ import { StoriesBar } from './components/StoriesBar';
 function OrbitShell() {
   const [authReady, setAuthReady] = React.useState(false);
   const [authUser, setAuthUser] = React.useState<FirebaseUser | null>(null);
-  const [currentUser, setCurrentUser] = React.useState<UserPublic | null>(null);
+  const [realCurrentUser, setRealCurrentUser] = React.useState<UserPublic | null>(null);
+  const [isGuestMode, setIsGuestMode] = React.useState<boolean>(
+    () => localStorage.getItem('orbit_guest_mode') === '1'
+  );
+
+  const guestUser: UserPublic = React.useMemo(() => ({
+    uid: authUser?.uid || 'guest_user_' + Math.random().toString(36).slice(2, 9),
+    username: 'guest_explorer',
+    displayName: 'Guest Explorer',
+    bio: 'Exploring ORBIT in guest mode',
+    location: '',
+    website: '',
+    avatarUrl: '',
+    coverUrl: '',
+    interests: ['Explore', 'Gaming', 'Community'],
+    isPrivate: false,
+    followersCount: 0,
+    followingCount: 0,
+    postsCount: 0,
+    profileCompleted: true,
+    createdAt: Timestamp.now(),
+    updatedAt: Timestamp.now(),
+  }), [authUser]);
+
+  const currentUser = realCurrentUser || (isGuestMode ? guestUser : null);
+  const effectiveAuthUser = authUser || ({
+    uid: currentUser?.uid || 'guest_user',
+    email: 'guest@orbiting.devs.surf',
+    emailVerified: false,
+    isAnonymous: true,
+  } as unknown as FirebaseUser);
   const [privateInfo, setPrivateInfo] = React.useState<UserPrivateInfo | null>(null);
   const [loadingProfile, setLoadingProfile] = React.useState(false);
   const [editingProfile, setEditingProfile] = React.useState(false);
@@ -119,7 +150,7 @@ function OrbitShell() {
     setLoadingProfile(true);
     try {
       const { profile, privateInfo: priv } = await ensureUserProfileForAuthUser(user);
-      setCurrentUser(profile);
+      setRealCurrentUser(profile);
       setPrivateInfo(priv);
       setOnboardingDismissed(
         profile.profileCompleted ||
@@ -146,7 +177,7 @@ function OrbitShell() {
         void loadAuthenticatedProfile(user!);
       } else {
         clearAuthorizedChatMediaCache();
-        setCurrentUser(null);
+        setRealCurrentUser(null);
         setPrivateInfo(null);
         setView('home');
         setSelectedProfileUid(null);
@@ -203,7 +234,7 @@ function OrbitShell() {
       onSnapshot(
         doc(db, 'users', uid),
         (snap) => {
-          if (snap.exists()) setCurrentUser(snap.data() as UserPublic);
+          if (snap.exists()) setRealCurrentUser(snap.data() as UserPublic);
         },
         (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
       )
@@ -658,12 +689,16 @@ function OrbitShell() {
     );
   }
 
-  // Unauthenticated or unverified email gate
-  if (!authUser || !isAccountVerified(authUser)) {
+  // Unauthenticated or unverified email gate (unless guest mode)
+  if ((!authUser || !isAccountVerified(authUser)) && !isGuestMode) {
     return (
       <AuthScreen
         unverifiedUser={authUser && !isAccountVerified(authUser) ? authUser : null}
         onVerifiedRefresh={handleVerifiedRefresh}
+        onContinueAsGuest={() => {
+          localStorage.setItem('orbit_guest_mode', '1');
+          setIsGuestMode(true);
+        }}
       />
     );
   }
@@ -672,15 +707,17 @@ function OrbitShell() {
   if (!currentUser || editingProfile || needsOnboarding) {
     return (
       <ProfileSetupWizard
-        authUser={authUser}
+        authUser={effectiveAuthUser}
         existingProfile={currentUser}
         existingPrivate={privateInfo}
         isEditingExisting={Boolean(currentUser && editingProfile)}
         onComplete={async () => {
-          localStorage.setItem(`orbit_onboarding_seen_${authUser.uid}`, '1');
+          localStorage.setItem(`orbit_onboarding_seen_${effectiveAuthUser.uid}`, '1');
           setOnboardingDismissed(true);
           setEditingProfile(false);
-          await loadAuthenticatedProfile(authUser);
+          if (authUser) {
+            await loadAuthenticatedProfile(authUser);
+          }
         }}
         onCancel={currentUser && editingProfile ? () => setEditingProfile(false) : undefined}
       />
@@ -1075,12 +1112,18 @@ function OrbitShell() {
 
           {view === 'settings' && (
             <SettingsView
-              authUser={authUser}
+              authUser={effectiveAuthUser}
               currentUser={currentUser}
               privateInfo={privateInfo}
               allUsers={allUsers}
               blockedUserIds={blockedUserIds}
               mutedUserIds={mutedUserIds}
+              isGuest={isGuestMode}
+              onExitGuest={() => {
+                localStorage.removeItem('orbit_guest_mode');
+                setIsGuestMode(false);
+                void signOut(auth);
+              }}
             />
           )}
         </main>

@@ -960,6 +960,23 @@ async function startServer() {
     }
   });
 
+  // Monetag Ad Monetization service worker (root scope & verification)
+  app.get(['/sw.js', '/assets/aistudio/sw_fdd68c34.js'], (_req: Request, res: Response, next) => {
+    const candidates = [
+      path.resolve(__dirname, 'public', 'assets', 'aistudio', 'sw_fdd68c34.js'),
+      path.resolve(__dirname, 'public', 'sw.js'),
+      path.resolve(__dirname, 'dist', 'sw.js'),
+    ];
+    const swFile = candidates.find((p) => fs.existsSync(p));
+    if (!swFile) {
+      return next();
+    }
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.sendFile(swFile);
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
