@@ -1,6 +1,6 @@
 import React from 'react';
 import { auth } from './firebase';
-import { getApiBaseUrl, resolveApiUrl } from './validation';
+import { getWsBaseUrl, resolveApiUrl } from './validation';
 import type {
   ClientGameState,
   PublicRoomSummary,
@@ -35,18 +35,7 @@ export interface RemoteMotionFrame {
 }
 
 function getWsUrl(): string {
-  const apiBase = getApiBaseUrl();
-  if (apiBase) {
-    try {
-      const parsed = new URL(apiBase);
-      const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-      return `${proto}//${parsed.host}/ws/imposterverse`;
-    } catch {
-      // fall back to window.location
-    }
-  }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws/imposterverse`;
+  return `${getWsBaseUrl()}/ws/imposterverse`;
 }
 
 async function getFreshToken(forceRefresh = false): Promise<string> {

@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
-import { resolveApiUrl } from '../lib/validation';
+import { getWsBaseUrl, resolveApiUrl } from '../lib/validation';
 import type { UserPublic } from '../types/orbit';
 import { EmptyState, OrbitAvatar } from './OrbitBrand';
 
@@ -92,18 +92,7 @@ const RTC_CONFIG: RTCConfiguration = {
 };
 
 function getLiveWsUrl(): string {
-  const configuredApi = (import.meta.env.VITE_API_BASE_URL || '').trim();
-  if (configuredApi) {
-    try {
-      const parsed = new URL(configuredApi);
-      const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-      return `${proto}//${parsed.host}/ws/live`;
-    } catch {
-      // fall through
-    }
-  }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws/live`;
+  return `${getWsBaseUrl()}/ws/live`;
 }
 
 function StreamMediaTile({

@@ -485,6 +485,12 @@ function isAllowedCorsOrigin(originHeader: string): boolean {
       }
     }
 
+    const extra = (process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+    if (extra.includes(parsed.origin)) return true;
+
     if (!isHttps) return false;
     return (
       host === 'orbit.dev' ||
@@ -1295,6 +1301,12 @@ async function startServer() {
 
   httpServer.on('upgrade', (req, socket, head) => {
     const reqUrl = (req.url || '').split('?')[0];
+    const wsOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    if (wsOrigin && !isAllowedCorsOrigin(wsOrigin)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     if (reqUrl === '/ws/imposterverse') {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws);
