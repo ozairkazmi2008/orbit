@@ -78,8 +78,8 @@ export function AuthenticatedChatImage({
 
   if (loading) {
     return (
-      <div className="w-52 h-40 rounded-xl bg-[#EDE1E3]/60 flex items-center justify-center">
-        <Loader2 className="w-5 h-5 text-[#D85465] animate-spin" />
+      <div className="w-52 h-40 rounded-xl bg-white/[0.06] flex items-center justify-center">
+        <Loader2 className="w-5 h-5 text-[#FF7EB6] animate-spin" />
       </div>
     );
   }
@@ -89,9 +89,9 @@ export function AuthenticatedChatImage({
       <button
         type="button"
         onClick={retry}
-        className="px-3 py-2 rounded-xl bg-black/10 text-xs flex items-center gap-1.5"
+        className="px-3 py-2 rounded-xl bg-white/[0.08] text-[#F8F8FA] text-xs flex items-center gap-1.5"
       >
-        <AlertCircle className="w-4 h-4" />
+        <AlertCircle className="w-4 h-4 text-[#FF7EB6]" />
         <span>Retry image</span>
         <RefreshCw className="w-3 h-3" />
       </button>
@@ -119,8 +119,8 @@ export function AuthenticatedChatVideo({
 
   if (loading) {
     return (
-      <div className="w-60 h-40 rounded-xl bg-[#1B1718]/80 flex items-center justify-center">
-        <Loader2 className="w-5 h-5 text-white animate-spin" />
+      <div className="w-60 h-40 rounded-xl bg-[#0D0D13] flex items-center justify-center">
+        <Loader2 className="w-5 h-5 text-[#FF7EB6] animate-spin" />
       </div>
     );
   }
@@ -231,7 +231,7 @@ export function AuthenticatedVoicePlayer({
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
           mine
             ? 'bg-white/20 hover:bg-white/30 text-white'
-            : 'bg-[#FCEAEA] hover:bg-[#D85465] text-[#C24253] hover:text-white'
+            : 'bg-[#F43F8E]/15 hover:bg-[#F43F8E] text-[#FF7EB6] hover:text-white'
         }`}
       >
         {loading ? (
@@ -256,8 +256,8 @@ export function AuthenticatedVoicePlayer({
                       ? 'bg-white'
                       : 'bg-white/40'
                     : active
-                      ? 'bg-[#D85465]'
-                      : 'bg-[#EDE1E3]'
+                      ? 'bg-[#FF7EB6]'
+                      : 'bg-white/20'
                 }`}
                 style={{ height: `${Math.round((height / 100) * 20) + 4}px` }}
               />
@@ -266,7 +266,7 @@ export function AuthenticatedVoicePlayer({
         </div>
         <div
           className={`flex items-center justify-between text-[10px] tabular-nums mt-0.5 ${
-            mine ? 'text-white/80' : 'text-[#6E6265]'
+            mine ? 'text-white/80' : 'text-[#9A98A8]'
           }`}
         >
           <span>{formatAudioClock(playing ? currentTime : totalDuration)}</span>
@@ -275,7 +275,7 @@ export function AuthenticatedVoicePlayer({
               type="button"
               onClick={cycleRate}
               className={`px-1 rounded font-semibold ${
-                mine ? 'bg-white/15 hover:bg-white/25' : 'bg-[#FDF5F6] hover:bg-[#FCEAEA]'
+                mine ? 'bg-white/15 hover:bg-white/25' : 'bg-white/[0.08] hover:bg-[#F43F8E]/20 text-[#F8F8FA]'
               }`}
             >
               {rate}x
@@ -337,19 +337,19 @@ export function AuthenticatedDocumentCard({
         className={`flex items-center gap-2.5 p-2.5 rounded-xl border ${
           mine
             ? 'bg-white/15 border-white/20 text-white'
-            : 'bg-[#FDF5F6] border-[#EDE1E3] text-[#1B1718]'
+            : 'bg-[#1B1B26] border-white/[0.08] text-[#F8F8FA]'
         } min-w-[200px] max-w-[270px]`}
       >
         <div
           className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-            mine ? 'bg-white/20 text-white' : 'bg-[#FCEAEA] text-[#C24253]'
+            mine ? 'bg-white/20 text-white' : 'bg-[#F43F8E]/15 text-[#FF7EB6]'
           }`}
         >
           <DocIcon className="w-4 h-4" />
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold truncate">{fileName}</p>
-          <p className={`text-[10px] ${mine ? 'text-white/75' : 'text-[#6E6265]'}`}>
+          <p className={`text-[10px] ${mine ? 'text-white/75' : 'text-[#9A98A8]'}`}>
             {extLabel} · {formatFileSize(fileSize)}
           </p>
         </div>
@@ -362,13 +362,13 @@ export function AuthenticatedDocumentCard({
           className={`p-2 rounded-lg shrink-0 transition-colors ${
             mine
               ? 'hover:bg-white/20 text-white'
-              : 'hover:bg-[#FCEAEA] text-[#C24253]'
+              : 'hover:bg-[#F43F8E]/20 text-[#FF7EB6]'
           }`}
         >
           {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
         </button>
       </div>
-      {err && <p className="text-[10px] text-red-500">{err}</p>}
+      {err && <p className="text-[10px] text-rose-400">{err}</p>}
     </div>
   );
 }

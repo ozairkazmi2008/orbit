@@ -408,7 +408,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPublic" },
-      "description": "Public user profiles (PII isolated to /users/{userId}/private/info)."
+      "description": "Publicly readable user profiles containing zero PII (PII isolated to /users/{userId}/private/info)."
     },
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
@@ -432,7 +432,7 @@
     },
     "/posts/{postId}": {
       "schema": { "$ref": "#/entities/Post" },
-      "description": "Posts published by registered users."
+      "description": "Posts published by registered users; public and public-circle posts are readable by guests and registered users."
     },
     "/posts/{postId}/likes/{userId}": {
       "schema": { "$ref": "#/entities/PostLike" },
@@ -440,7 +440,7 @@
     },
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/PostComment" },
-      "description": "Comments and threaded replies on a post."
+      "description": "Comments and threaded replies on a post; publicly readable on public posts."
     },
     "/follows/{followId}": {
       "schema": { "$ref": "#/entities/Follow" },
@@ -448,7 +448,7 @@
     },
     "/stories/{storyId}": {
       "schema": { "$ref": "#/entities/Story" },
-      "description": "24-hour ephemeral Orbit Stories."
+      "description": "24-hour ephemeral public Orbit Stories."
     },
     "/communities/{communityId}": {
       "schema": { "$ref": "#/entities/Community" },
@@ -456,7 +456,7 @@
     },
     "/communities/{communityId}/members/{userId}": {
       "schema": { "$ref": "#/entities/CommunityMember" },
-      "description": "Memberships and pending join requests for a Gravity Circle."
+      "description": "Memberships and pending join requests for a Gravity Circle (private circle lists require sign-in)."
     },
     "/conversations/{conversationId}": {
       "schema": { "$ref": "#/entities/Conversation" },

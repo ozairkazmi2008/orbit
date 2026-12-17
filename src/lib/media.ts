@@ -1,10 +1,36 @@
 import { auth } from './firebase';
+import { resolveApiUrl } from './validation';
 
-const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/webm']);
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
+const ALLOWED_VIDEO_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/3gpp',
+]);
 
-const ALLOWED_CHAT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const ALLOWED_CHAT_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const EXT_TO_UPLOAD_MIME: Record<string, { mime: string; kind: 'image' | 'video' }> = {
+  jpg: { mime: 'image/jpeg', kind: 'image' },
+  jpeg: { mime: 'image/jpeg', kind: 'image' },
+  png: { mime: 'image/png', kind: 'image' },
+  webp: { mime: 'image/webp', kind: 'image' },
+  gif: { mime: 'image/gif', kind: 'image' },
+  mp4: { mime: 'video/mp4', kind: 'video' },
+  webm: { mime: 'video/webm', kind: 'video' },
+  mov: { mime: 'video/quicktime', kind: 'video' },
+  m4v: { mime: 'video/x-m4v', kind: 'video' },
+  '3gp': { mime: 'video/3gpp', kind: 'video' },
+};
+
+const ALLOWED_CHAT_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
+const ALLOWED_CHAT_VIDEO_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/3gpp',
+]);
 const ALLOWED_CHAT_AUDIO_TYPES = new Set([
   'audio/webm',
   'audio/ogg',
@@ -39,31 +65,41 @@ const ALLOWED_CHAT_DOC_MIMES = new Set([
   'application/x-zip-compressed',
 ]);
 
-const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_CHAT_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_CHAT_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_CHAT_DOC_BYTES = 15 * 1024 * 1024;
 
-function fileToDataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read file'));
-    reader.readAsDataURL(file);
-  });
+export function detectUploadMediaKind(
+  file: Pick<File, 'type' | 'name'>
+): { mediaType: 'image' | 'video'; mimeType: string } | null {
+  const baseMime = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (ALLOWED_IMAGE_TYPES.has(baseMime)) {
+    return { mediaType: 'image', mimeType: baseMime === 'image/jpg' ? 'image/jpeg' : baseMime };
+  }
+  if (ALLOWED_VIDEO_TYPES.has(baseMime)) {
+    return { mediaType: 'video', mimeType: baseMime };
+  }
+  const ext = (file.name || '').includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+  const inferred = EXT_TO_UPLOAD_MIME[ext];
+  if (inferred) {
+    return { mediaType: inferred.kind, mimeType: inferred.mime };
+  }
+  return null;
 }
 
-async function compressImageIfNeeded(
+async function compressImageToBlobIfNeeded(
   file: File,
+  resolvedMime: string,
   maxDim = 1600
-): Promise<{ mimeType: string; dataBase64: string }> {
-  if (file.type === 'image/gif' || file.size <= 900 * 1024) {
-    const dataUrl = await fileToDataUrl(file);
-    return { mimeType: file.type, dataBase64: dataUrl };
+): Promise<{ blob: Blob; mimeType: string; fileName: string }> {
+  if (resolvedMime === 'image/gif' || file.size <= 900 * 1024) {
+    return { blob: file, mimeType: resolvedMime, fileName: file.name || 'image' };
   }
 
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
@@ -71,68 +107,123 @@ async function compressImageIfNeeded(
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const ratio = Math.min(maxDim / width, maxDim / height);
-        width = Math.round(width * ratio);
-        height = Math.round(height * ratio);
+        width = Math.max(1, Math.round(width * ratio));
+        height = Math.max(1, Math.round(height * ratio));
       }
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        reject(new Error('Could not initialize image processor'));
+        resolve({ blob: file, mimeType: resolvedMime, fileName: file.name || 'image' });
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
-      const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-      const dataBase64 = canvas.toDataURL(outputMime, 0.86);
-      resolve({ mimeType: outputMime, dataBase64 });
+      const outputMime = resolvedMime === 'image/png' ? 'image/png' : 'image/jpeg';
+      canvas.toBlob(
+        (compressed) => {
+          if (!compressed || compressed.size >= file.size) {
+            resolve({ blob: file, mimeType: resolvedMime, fileName: file.name || 'image' });
+            return;
+          }
+          resolve({
+            blob: compressed,
+            mimeType: outputMime,
+            fileName: file.name || (outputMime === 'image/png' ? 'image.png' : 'image.jpg'),
+          });
+        },
+        outputMime,
+        0.86
+      );
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('Invalid image file'));
+      // Fallback to raw file upload so server validation handles or reports cleanly
+      resolve({ blob: file, mimeType: resolvedMime, fileName: file.name || 'image' });
     };
     img.src = objectUrl;
   });
 }
 
 export async function uploadOrbitMedia(
-  file: File
+  file: File,
+  options?: { onProgress?: (percent: number) => void }
 ): Promise<{ url: string; mediaType: 'image' | 'video' }> {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in to upload media.');
+  if (!user || user.isAnonymous) {
+    throw new Error('Please sign in to a registered ORBIT account to upload media.');
+  }
+  if (!user.emailVerified && !user.providerData.some((p) => p.providerId === 'google.com')) {
+    throw new Error('Please verify your email address before uploading media.');
   }
 
-  const isImage = ALLOWED_IMAGE_TYPES.has(file.type);
-  const isVideo = ALLOWED_VIDEO_TYPES.has(file.type);
-  if (!isImage && !isVideo) {
-    throw new Error('Supported formats: JPEG, PNG, WebP, GIF, MP4, and WebM.');
+  if (file.size <= 0) {
+    throw new Error('Selected file is empty.');
   }
 
-  if (isVideo && file.size > MAX_VIDEO_BYTES) {
-    throw new Error('Videos must be 12 MB or smaller.');
+  const detected = detectUploadMediaKind(file);
+  if (!detected) {
+    throw new Error('Supported formats: JPEG, PNG, WebP, GIF, MP4, WebM, MOV, M4V, and 3GP.');
   }
 
-  const payload = isImage
-    ? await compressImageIfNeeded(file)
-    : { mimeType: file.type, dataBase64: await fileToDataUrl(file) };
+  if (detected.mediaType === 'video' && file.size > MAX_VIDEO_BYTES) {
+    throw new Error('Videos must be 25 MB or smaller.');
+  }
+
+  options?.onProgress?.(4);
+  const uploadTarget =
+    detected.mediaType === 'image'
+      ? await compressImageToBlobIfNeeded(file, detected.mimeType)
+      : { blob: file, mimeType: detected.mimeType, fileName: file.name || 'video.mp4' };
+
+  if (detected.mediaType === 'image' && uploadTarget.blob.size > MAX_IMAGE_BYTES) {
+    throw new Error('Images must be 12 MB or smaller.');
+  }
 
   const idToken = await user.getIdToken();
-  const res = await fetch('/api/media/upload', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify(payload),
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', resolveApiUrl('/api/media/upload'));
+    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('x-orbit-mime', uploadTarget.mimeType);
+    xhr.setRequestHeader('x-orbit-filename', encodeURIComponent(uploadTarget.fileName));
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const pct = Math.min(98, Math.max(5, Math.round((ev.loaded / ev.total) * 100)));
+        options?.onProgress?.(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          options?.onProgress?.(100);
+          const parsed = JSON.parse(xhr.responseText) as {
+            url: string;
+            mediaType: 'image' | 'video';
+          };
+          resolve(parsed);
+        } catch {
+          reject(new Error('Invalid upload response from server.'));
+        }
+      } else {
+        try {
+          const errBody = JSON.parse(xhr.responseText) as { error?: string };
+          reject(new Error(errBody.error || `Media upload failed (${xhr.status}).`));
+        } catch {
+          reject(new Error(`Media upload failed (${xhr.status}).`));
+        }
+      }
+    };
+
+    xhr.onerror = () =>
+      reject(new Error('Network error during upload. Check your connection and retry.'));
+    xhr.onabort = () => reject(new Error('Media upload canceled.'));
+    xhr.send(uploadTarget.blob);
   });
-
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errBody.error || 'Media upload failed.');
-  }
-
-  return (await res.json()) as { url: string; mediaType: 'image' | 'video' };
 }
 
 export type ChatUploadCategory = 'image' | 'video' | 'voice' | 'document';
@@ -152,23 +243,32 @@ export function validateChatUploadFile(
   const fileName = file.name || (explicitCategory === 'voice' ? 'voice-message.webm' : 'attachment');
   const baseMime = (file.type || '').split(';')[0].trim().toLowerCase();
   const ext = fileName.includes('.') ? fileName.split('.').pop()!.toLowerCase() : '';
+  const inferred = EXT_TO_UPLOAD_MIME[ext];
 
   if (file.size <= 0) {
     throw new Error('Selected file is empty.');
   }
 
-  if (ALLOWED_CHAT_IMAGE_TYPES.has(baseMime)) {
+  if (ALLOWED_CHAT_IMAGE_TYPES.has(baseMime) || (!baseMime && inferred?.kind === 'image')) {
     if (file.size > MAX_CHAT_IMAGE_BYTES) {
       throw new Error('Images and GIFs must be 10 MB or smaller.');
     }
-    return { category: 'image', mimeType: baseMime, fileName };
+    return {
+      category: 'image',
+      mimeType: baseMime || inferred?.mime || 'image/jpeg',
+      fileName,
+    };
   }
 
-  if (ALLOWED_CHAT_VIDEO_TYPES.has(baseMime)) {
+  if (ALLOWED_CHAT_VIDEO_TYPES.has(baseMime) || (!baseMime && inferred?.kind === 'video')) {
     if (file.size > MAX_CHAT_VIDEO_BYTES) {
       throw new Error('Videos must be 25 MB or smaller.');
     }
-    return { category: 'video', mimeType: baseMime, fileName };
+    return {
+      category: 'video',
+      mimeType: baseMime || inferred?.mime || 'video/mp4',
+      fileName,
+    };
   }
 
   if (ALLOWED_CHAT_AUDIO_TYPES.has(baseMime) || explicitCategory === 'voice') {
@@ -186,7 +286,7 @@ export function validateChatUploadFile(
   }
 
   throw new Error(
-    'Unsupported file type. Send images, GIFs, videos (MP4/WebM/MOV), voice audio, PDF, Word, Excel, PowerPoint, TXT, CSV, or ZIP.'
+    'Unsupported file type. Send images, GIFs, videos (MP4/WebM/MOV/M4V), voice audio, PDF, Word, Excel, PowerPoint, TXT, CSV, or ZIP.'
   );
 }
 
@@ -197,7 +297,7 @@ export async function uploadOrbitChatMedia(params: {
   onProgress?: (percent: number) => void;
 }): Promise<ChatUploadResult> {
   const user = auth.currentUser;
-  if (!user) {
+  if (!user || user.isAnonymous) {
     throw new Error('Please sign in to upload files.');
   }
 
@@ -206,7 +306,7 @@ export async function uploadOrbitChatMedia(params: {
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/chat-media/upload');
+    xhr.open('POST', resolveApiUrl('/api/chat-media/upload'));
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('x-orbit-conversation-id', params.conversationId);
     xhr.setRequestHeader('x-orbit-mime', validated.mimeType);
@@ -253,11 +353,11 @@ export async function copyChatMediaForForward(
     return sourceUrl;
   }
   const user = auth.currentUser;
-  if (!user) {
+  if (!user || user.isAnonymous) {
     throw new Error('Please sign in to forward media.');
   }
   const idToken = await user.getIdToken();
-  const res = await fetch('/api/chat-media/copy', {
+  const res = await fetch(resolveApiUrl('/api/chat-media/copy'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -291,13 +391,13 @@ export async function fetchAuthorizedChatMediaUrl(
   }
 
   const user = auth.currentUser;
-  if (!user) {
+  if (!user || user.isAnonymous) {
     throw new Error('Sign in required to load chat media.');
   }
 
   const promise = (async () => {
     const idToken = await user.getIdToken();
-    const res = await fetch(mediaUrl, {
+    const res = await fetch(resolveApiUrl(mediaUrl), {
       headers: { Authorization: `Bearer ${idToken}` },
     });
     if (!res.ok) {
@@ -348,10 +448,10 @@ export async function deleteAuthorizedChatMedia(mediaUrl: string): Promise<void>
   authorizedInflight.delete(mediaUrl);
 
   const user = auth.currentUser;
-  if (!user) return;
+  if (!user || user.isAnonymous) return;
   try {
     const idToken = await user.getIdToken();
-    await fetch('/api/chat-media/expire', {
+    await fetch(resolveApiUrl('/api/chat-media/expire'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -369,3 +469,4 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+

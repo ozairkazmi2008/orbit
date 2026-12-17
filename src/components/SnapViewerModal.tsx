@@ -211,15 +211,15 @@ export function SnapViewerModal({
       role="dialog"
       aria-modal="true"
       aria-label="Private ORBIT IT Snap Viewer"
-      className="fixed inset-0 z-50 bg-[#120D0F]/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-6"
     >
-      <div className="orbit-camera-enter relative w-full max-w-md bg-[#1A1315] border border-white/15 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+      <div className="orbit-camera-enter relative w-full max-w-md bg-[#13131A] border border-white/15 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
         {/* Top Countdown Progress Bar */}
         {resolvedUrl && message.snapMediaKind !== 'video' && (
           <div className="h-1 w-full bg-white/15">
             <div
               style={{ width: `${pct}%` }}
-              className="h-full bg-[#F59B8C] transition-all duration-1000 linear"
+              className="h-full bg-[#FF7EB6] transition-all duration-1000 linear"
             />
           </div>
         )}
@@ -288,7 +288,7 @@ export function SnapViewerModal({
               <button
                 type="button"
                 onClick={() => void finalizeClose()}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-semibold"
+                className="min-h-[40px] px-4 py-2 rounded-xl orbit-gradient-btn text-white text-xs font-semibold"
               >
                 Back to chat
               </button>
@@ -338,9 +338,9 @@ export function SnapViewerModal({
         </div>
 
         {/* Footer Safety & Status Bar */}
-        <div className="px-4 py-3 bg-[#1F171A] border-t border-white/10 flex items-center justify-between gap-2 text-xs text-white/75">
+        <div className="px-4 py-3 bg-[#181822] border-t border-white/10 flex items-center justify-between gap-2 text-xs text-white/75">
           <div className="inline-flex items-center gap-1.5">
-            <Eye className="w-3.5 h-3.5 text-[#FBC3B6]" />
+            <Eye className="w-3.5 h-3.5 text-[#FF7EB6]" />
             <span>
               {isRecipient
                 ? isViewOnce

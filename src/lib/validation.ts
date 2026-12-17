@@ -2,9 +2,36 @@
 
 export const ORBIT_DOMAIN = 'orbiting.devs.surf';
 export const ORBIT_BASE_URL = 'https://orbiting.devs.surf';
+export const ORBIT_ALLOWED_DOMAINS = ['orbiting.devs.surf', 'orbit.dev', 'www.orbit.dev'] as const;
+
+export function getApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  return configured;
+}
+
+export function resolveApiUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return '';
+  if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith('blob:') || pathOrUrl.startsWith('data:')) {
+    return pathOrUrl;
+  }
+  const base = getApiBaseUrl();
+  if (!base) return pathOrUrl;
+  return pathOrUrl.startsWith('/') ? `${base}${pathOrUrl}` : `${base}/${pathOrUrl}`;
+}
+
+export function resolveMediaUrl(url: string): string {
+  if (!url) return '';
+  if (url.startsWith('/api/media/') || url.startsWith('/api/chat-media/')) {
+    return resolveApiUrl(url);
+  }
+  return url;
+}
 
 export function getOrbitShareUrl(queryPath = ''): string {
-  if (typeof window !== 'undefined' && window.location.hostname === ORBIT_DOMAIN) {
+  if (
+    typeof window !== 'undefined' &&
+    (ORBIT_ALLOWED_DOMAINS as readonly string[]).includes(window.location.hostname)
+  ) {
     return `${window.location.origin}${queryPath}`;
   }
   return `${ORBIT_BASE_URL}${queryPath}`;
@@ -155,15 +182,15 @@ export const CURATED_INTERESTS = [
 ] as const;
 
 export const COMMUNITY_CATEGORIES = [
-  'Creative & Design',
   'Technology',
-  'Photography',
-  'Books & Writing',
+  'Gaming',
+  'Students',
   'Music',
-  'Food & Cooking',
+  'Everyday Conversations',
+  'Life & Experiences',
+  'Creative & Design',
+  'Books & Writing',
   'Wellness & Sports',
-  'Science & Nature',
-  'Local & Culture',
   'General',
 ] as const;
 

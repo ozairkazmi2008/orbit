@@ -45,7 +45,7 @@ export function ImposterverseRoot({
   const [joinModalOpen, setJoinModalOpen] = React.useState(false);
   const [rulesOpen, setRulesOpen] = React.useState(false);
   const [roomNameInput, setRoomNameInput] = React.useState(`${currentUser.displayName.split(' ')[0]}'s Station`);
-  const [maxPlayersInput, setMaxPlayersInput] = React.useState(8);
+  const [maxPlayersInput, setMaxPlayersInput] = React.useState(0);
   const [joinCodeInput, setJoinCodeInput] = React.useState('');
 
   // Auto-dismiss transient notices
@@ -349,17 +349,22 @@ export function ImposterverseRoot({
                         <p className="text-xs text-slate-400 mt-0.5 truncate">
                           Host: {room.hostName} ·{' '}
                           <span className="text-teal-300 font-semibold tabular-nums">
-                            {room.playerCount}/{room.maxPlayers} players
+                            {room.maxPlayers > 0
+                              ? `${room.playerCount}/${room.maxPlayers} players`
+                              : `${room.playerCount} ${room.playerCount === 1 ? 'player' : 'players'}`}
                           </span>
                         </p>
                       </div>
                       <button
                         type="button"
-                        disabled={game.busyAction || room.playerCount >= room.maxPlayers}
+                        disabled={
+                          game.busyAction ||
+                          (room.maxPlayers > 0 && room.playerCount >= room.maxPlayers)
+                        }
                         onClick={() => void game.joinById(room.roomId)}
                         className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E14D5F] hover:bg-[#C93B4D] disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-bold whitespace-nowrap transition-colors"
                       >
-                        {room.playerCount >= room.maxPlayers ? 'Full' : 'Join'}
+                        {room.maxPlayers > 0 && room.playerCount >= room.maxPlayers ? 'Full' : 'Join'}
                       </button>
                     </div>
                   ))}
@@ -404,15 +409,17 @@ export function ImposterverseRoot({
             </label>
 
             <label className="block space-y-1.5 text-xs">
-              <span className="text-slate-300 font-semibold">Max Players (4–10)</span>
+              <span className="text-slate-300 font-semibold">Player Limit</span>
               <select
                 value={maxPlayersInput}
                 onChange={(e) => setMaxPlayersInput(Number(e.target.value))}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E1117] border border-slate-700 text-sm text-white"
               >
-                {[4, 5, 6, 7, 8, 9, 10].map((n) => (
+                <option value={0}>Unlimited (No Minimum or Maximum)</option>
+                {[1, 2, 3, 4, 6, 8, 10, 15, 20, 30].map((n) => (
                   <option key={n} value={n}>
-                    {n} Players {n >= 9 ? '(2 Imposters)' : '(1 Imposter)'}
+                    {n} {n === 1 ? 'Player (Solo)' : 'Players'}{' '}
+                    {n >= 14 ? '(3 Imposters)' : n >= 9 ? '(2 Imposters)' : n >= 2 ? '(1 Imposter)' : ''}
                   </option>
                 ))}
               </select>

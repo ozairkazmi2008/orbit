@@ -1,7 +1,6 @@
 import React from 'react';
-import { Image as ImageIcon, Loader2, Video, X } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { createPost } from '../lib/orbitApi';
-import { uploadOrbitMedia } from '../lib/media';
 import { VALIDATION_LIMITS } from '../lib/validation';
 import type { Community, UserPublic } from '../types/orbit';
 import { OrbitAvatar } from './OrbitBrand';
@@ -10,6 +9,8 @@ interface PostComposerProps {
   currentUser: UserPublic;
   community?: Community | null;
   placeholder?: string;
+  isGuest?: boolean;
+  onRequireAuth?: (action: string) => void;
   onPostCreated?: () => void;
 }
 
@@ -17,43 +18,26 @@ export function PostComposer({
   currentUser,
   community = null,
   placeholder,
+  isGuest = false,
+  onRequireAuth,
   onPostCreated,
 }: PostComposerProps) {
   const [content, setContent] = React.useState('');
-  const [mediaUrl, setMediaUrl] = React.useState('');
-  const [mediaType, setMediaType] = React.useState<'none' | 'image' | 'video'>('none');
   const [visibility, setVisibility] = React.useState<'public' | 'followers'>(
     currentUser.isPrivate ? 'followers' : 'public'
   );
-  const [uploading, setUploading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, acceptType: 'image' | 'video') => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError('');
-    setUploading(true);
-    try {
-      const res = await uploadOrbitMedia(file);
-      if (res.mediaType !== acceptType) {
-        throw new Error(`Please select a valid ${acceptType} file.`);
-      }
-      setMediaUrl(res.url);
-      setMediaType(res.mediaType);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Media upload failed.');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isGuest) {
+      onRequireAuth?.('publish a post');
+      return;
+    }
     setError('');
-    if (!content.trim() && !mediaUrl) {
-      setError('Write something or attach an image or video.');
+    if (!content.trim()) {
+      setError('Write a thought, question, or message before posting.');
       return;
     }
     setSubmitting(true);
@@ -61,14 +45,12 @@ export function PostComposer({
       await createPost({
         author: currentUser,
         content,
-        mediaUrl,
-        mediaType,
+        mediaUrl: '',
+        mediaType: 'none',
         community,
         visibility: community ? 'community' : visibility,
       });
       setContent('');
-      setMediaUrl('');
-      setMediaType('none');
       onPostCreated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not publish post.');
@@ -80,7 +62,7 @@ export function PostComposer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="bg-white border border-[#EDE1E3] rounded-2xl p-4 sm:p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]"
+      className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5"
     >
       <div className="flex items-start gap-3.5">
         <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="md" />
@@ -89,74 +71,36 @@ export function PostComposer({
             rows={3}
             maxLength={VALIDATION_LIMITS.POST_CONTENT_MAX}
             value={content}
+            onFocus={() => {
+              if (isGuest) onRequireAuth?.('publish a post');
+            }}
             onChange={(e) => setContent(e.target.value)}
             placeholder={
-              placeholder ||
-              (community
-                ? `Share an update with ${community.name}...`
-                : 'Share a thought, photo, or moment with your Orbit...')
+              isGuest
+                ? 'Sign in or create an account to share thoughts and join public conversations...'
+                : placeholder ||
+                  (community
+                    ? `Share a thought or question with ${community.name}...`
+                    : "What's on your mind? Share a thought, feeling, opinion, or experience...")
             }
-            className="w-full text-[15px] text-[#1B1718] placeholder:text-[#6E6265]/70 bg-transparent border-0 focus:outline-none resize-none leading-relaxed"
+            className="w-full text-[15px] text-[#F8F8FA] placeholder:text-[#7D7B8E] bg-transparent border-0 focus:outline-none resize-none leading-relaxed"
           />
 
-          {mediaUrl && (
-            <div className="relative mt-3 rounded-xl overflow-hidden border border-[#EDE1E3] bg-[#FDF5F6]">
-              <button
-                type="button"
-                aria-label="Remove attachment"
-                onClick={() => {
-                  setMediaUrl('');
-                  setMediaType('none');
-                }}
-                className="absolute top-2.5 right-2.5 z-10 w-7 h-7 rounded-full bg-[#1B1718]/75 text-white flex items-center justify-center hover:bg-[#1B1718]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              {mediaType === 'video' ? (
-                <video src={mediaUrl} controls className="w-full max-h-80 object-contain bg-black" />
-              ) : (
-                <img
-                  src={mediaUrl}
-                  alt="Post attachment preview"
-                  referrerPolicy="no-referrer"
-                  className="w-full max-h-80 object-cover"
-                />
-              )}
-            </div>
-          )}
+          {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
 
-          {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
-
-          <div className="mt-3 pt-3 border-t border-[#EDE1E3] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1">
-              <label className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium text-[#6E6265] hover:text-[#C24253] hover:bg-[#FCEAEA]/70 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
-                <ImageIcon className="w-4 h-4" />
-                <span>Photo</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  className="hidden"
-                  onChange={(e) => void handleFileChange(e, 'image')}
-                />
-              </label>
-
-              <label className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium text-[#6E6265] hover:text-[#C24253] hover:bg-[#FCEAEA]/70 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
-                <Video className="w-4 h-4" />
-                <span>Video</span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/webm"
-                  className="hidden"
-                  onChange={(e) => void handleFileChange(e, 'video')}
-                />
-              </label>
+          <div className="mt-3 pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9A98A8]">
+                <MessageSquarePlus className="w-4 h-4 text-[#FF7EB6]" />
+                <span>Use #hashtags or @mentions</span>
+              </span>
 
               {!community && (
                 <select
                   aria-label="Post visibility"
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as 'public' | 'followers')}
-                  className="ml-1 px-2.5 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs font-medium text-[#1B1718] focus:outline-none"
+                  className="ml-1 px-2.5 py-1.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-xs font-medium text-[#E5E4EE] focus:outline-none"
                 >
                   <option value="public">Public</option>
                   <option value="followers">Followers only</option>
@@ -165,21 +109,15 @@ export function PostComposer({
             </div>
 
             <div className="flex items-center gap-3">
-              {uploading && (
-                <span className="text-xs text-[#6E6265] inline-flex items-center gap-1">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Uploading...
-                </span>
-              )}
-              <span className="text-[11px] text-[#6E6265] tabular-nums">
+              <span className="text-[11px] text-[#9A98A8] tabular-nums">
                 {content.length}/{VALIDATION_LIMITS.POST_CONTENT_MAX}
               </span>
               <button
                 type="submit"
-                disabled={submitting || uploading || (!content.trim() && !mediaUrl)}
-                className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+                disabled={submitting || (!isGuest && !content.trim())}
+                className="px-4 py-2 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-all disabled:opacity-50 whitespace-nowrap"
               >
-                {submitting ? 'Publishing...' : 'Post'}
+                {isGuest ? 'Sign in to Post' : submitting ? 'Publishing...' : 'Post'}
               </button>
             </div>
           </div>

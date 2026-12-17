@@ -62,6 +62,7 @@ interface InternalPlayer {
   facing: number;
   inVentId: string | null;
   lastMoveAt: number;
+  lastActiveAt: number;
   assignedTasks: Array<{ taskId: TaskId; completed: boolean }>;
   tasksCompletedCount: number;
   meetingsLeft: number;
@@ -262,10 +263,11 @@ export class ImposterverseEngine {
 
       if (room.phase === 'lobby' || room.phase === 'results') {
         for (const p of Array.from(room.players.values())) {
+          const lastActivityAt = Math.max(p.disconnectedAt || 0, p.lastActiveAt || 0);
           if (
             !p.connected &&
             p.disconnectedAt &&
-            now - p.disconnectedAt > LOBBY_DISCONNECT_GRACE_MS
+            now - lastActivityAt > LOBBY_DISCONNECT_GRACE_MS
           ) {
             this.removePlayerFromRoomInternal(room, p.uid, false);
             dirty = true;
@@ -275,8 +277,10 @@ export class ImposterverseEngine {
 
       if (!this.rooms.has(room.roomId)) continue;
 
-      const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
-      if (connectedCount === 0) {
+      const activeCount = Array.from(room.players.values()).filter(
+        (p) => p.connected || now - p.lastActiveAt < 25_000
+      ).length;
+      if (activeCount === 0) {
         if (!room.emptySince) room.emptySince = now;
         const ttl = room.phase === 'lobby' ? EMPTY_LOBBY_TTL_MS : EMPTY_MATCH_TTL_MS;
         if (now - room.emptySince > ttl) {
@@ -350,6 +354,18 @@ export class ImposterverseEngine {
     return list;
   }
 
+  touchPlayer(uid: string): void {
+    const roomId = this.userRoomMap.get(uid);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const player = room.players.get(uid);
+    if (!player) return;
+    player.lastActiveAt = Date.now();
+    player.disconnectedAt = null;
+    room.emptySince = null;
+  }
+
   getUserActiveRoomSummary(uid: string): {
     roomId: string;
     code: string;
@@ -361,10 +377,13 @@ export class ImposterverseEngine {
     const roomId = this.userRoomMap.get(uid);
     if (!roomId) return null;
     const room = this.rooms.get(roomId);
-    if (!room || !room.players.has(uid)) {
+    const player = room?.players.get(uid);
+    if (!room || !player) {
       this.userRoomMap.delete(uid);
       return null;
     }
+    player.lastActiveAt = Date.now();
+    room.emptySince = null;
     return {
       roomId: room.roomId,
       code: room.code,
@@ -379,7 +398,11 @@ export class ImposterverseEngine {
     const roomId = this.userRoomMap.get(uid);
     if (!roomId) return null;
     const room = this.rooms.get(roomId);
-    if (!room || !room.players.has(uid)) return null;
+    const player = room?.players.get(uid);
+    if (!room || !player) return null;
+    player.lastActiveAt = Date.now();
+    player.disconnectedAt = null;
+    room.emptySince = null;
     return this.projectClientState(room, uid);
   }
 
@@ -408,7 +431,11 @@ export class ImposterverseEngine {
         ? rawName.slice(0, 36)
         : `${identity.displayName.split(' ')[0]}'s Cruiser`;
 
-    const maxPlayers = Math.max(4, Math.min(10, Math.round(Number(opts.maxPlayers) || 8)));
+    const rawMax =
+      typeof opts.maxPlayers === 'number' && Number.isFinite(opts.maxPlayers)
+        ? Math.round(opts.maxPlayers)
+        : 0;
+    const maxPlayers = rawMax > 0 ? rawMax : 0;
     const roomId = crypto.randomUUID();
     const code = this.generateUniqueCode();
     const now = Date.now();
@@ -482,6 +509,7 @@ export class ImposterverseEngine {
       facing: 0,
       inVentId: null,
       lastMoveAt: 0,
+      lastActiveAt: now,
       assignedTasks: [],
       tasksCompletedCount: 0,
       meetingsLeft: DEFAULT_ROOM_SETTINGS.maxMeetingsPerPlayer,
@@ -536,17 +564,15 @@ export class ImposterverseEngine {
 
     const existingPlayer = room.players.get(identity.uid);
     if (existingPlayer) {
-      if (!existingPlayer.connected) {
-        existingPlayer.connected = true;
-        existingPlayer.disconnectedAt = null;
-        existingPlayer.displayName = identity.displayName;
-        existingPlayer.avatarUrl = identity.avatarUrl;
-        room.emptySince = null;
-        this.userRoomMap.set(identity.uid, roomId);
-        this.broadcastRoomState(room);
-        return this.projectClientState(room, identity.uid);
-      }
-      throw new GameActionError('ALREADY_IN_ROOM', 'You are already in this room.');
+      existingPlayer.connected = true;
+      existingPlayer.disconnectedAt = null;
+      existingPlayer.lastActiveAt = Date.now();
+      existingPlayer.displayName = identity.displayName;
+      existingPlayer.avatarUrl = identity.avatarUrl;
+      room.emptySince = null;
+      this.userRoomMap.set(identity.uid, roomId);
+      this.broadcastRoomState(room);
+      return this.projectClientState(room, identity.uid);
     }
 
     if (room.phase !== 'lobby') {
@@ -556,7 +582,7 @@ export class ImposterverseEngine {
       );
     }
 
-    if (room.players.size >= room.settings.maxPlayers) {
+    if (room.settings.maxPlayers > 0 && room.players.size >= room.settings.maxPlayers) {
       throw new GameActionError(
         'ROOM_FULL',
         `This room is full (${room.players.size}/${room.settings.maxPlayers} players).`
@@ -601,6 +627,7 @@ export class ImposterverseEngine {
     }
     p.connected = true;
     p.disconnectedAt = null;
+    p.lastActiveAt = Date.now();
     p.displayName = identity.displayName;
     p.avatarUrl = identity.avatarUrl;
     room.emptySince = null;
@@ -616,20 +643,17 @@ export class ImposterverseEngine {
     const p = room.players.get(uid);
     if (!p) return;
 
+    const now = Date.now();
     p.connected = false;
-    p.disconnectedAt = Date.now();
+    p.disconnectedAt = now;
     p.vx = 0;
     p.vy = 0;
 
-    const anyConnected = Array.from(room.players.values()).some((pl) => pl.connected);
-    if (!anyConnected) {
-      room.emptySince = Date.now();
-    } else if (room.hostUid === uid) {
-      const nextHost = Array.from(room.players.values()).find((pl) => pl.connected && pl.uid !== uid);
-      if (nextHost && room.phase === 'lobby') {
-        room.hostUid = nextHost.uid;
-        nextHost.ready = true;
-      }
+    const anyActive = Array.from(room.players.values()).some(
+      (pl) => pl.connected || now - pl.lastActiveAt < 25_000
+    );
+    if (!anyActive) {
+      room.emptySince = now;
     }
 
     this.broadcastRoomState(room);
@@ -685,7 +709,129 @@ export class ImposterverseEngine {
     if (!room) throw new GameActionError('ROOM_EXPIRED', 'This room has expired.');
     const player = room.players.get(uid);
     if (!player) throw new GameActionError('NOT_IN_ROOM', 'Player record not found in room.');
+    player.lastActiveAt = Date.now();
+    player.disconnectedAt = null;
+    room.emptySince = null;
     return { room, player };
+  }
+
+  dispatchPlayerAction(
+    uid: string,
+    event: string,
+    payload: Record<string, unknown> = {}
+  ): { left?: boolean; state: ClientGameState | null } {
+    switch (event) {
+      case 'room:state':
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:ready':
+        this.toggleReady(uid);
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:color':
+        if (typeof payload.suitColorId === 'string') {
+          this.selectSuitColor(uid, payload.suitColorId);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:settings':
+        this.updateSettings(uid, payload as Partial<RoomSettings>);
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:kick':
+        if (typeof payload.targetUid === 'string') {
+          this.kickPlayer(uid, payload.targetUid);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:close':
+        this.closeRoom(uid);
+        return { left: true, state: null };
+      case 'room:start':
+        this.startMatch(uid);
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:return_lobby':
+        this.returnToLobby(uid);
+        return { state: this.getClientStateForUser(uid) };
+      case 'room:leave':
+        this.leaveRoom(uid);
+        return { left: true, state: null };
+      case 'player:move':
+        this.movePlayer(
+          uid,
+          Number(payload.x),
+          Number(payload.y),
+          Number(payload.vx || 0),
+          Number(payload.vy || 0),
+          Number(payload.facing || 0)
+        );
+        return { state: this.getClientStateForUser(uid) };
+      case 'door:toggle':
+        if (typeof payload.doorId === 'string') {
+          this.toggleDoor(uid, payload.doorId);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'vent:enter':
+        if (typeof payload.ventId === 'string') {
+          this.ventEnter(uid, payload.ventId);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'vent:move':
+        if (typeof payload.targetVentId === 'string') {
+          this.ventMove(uid, payload.targetVentId);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'vent:exit':
+        this.ventExit(uid);
+        return { state: this.getClientStateForUser(uid) };
+      case 'task:complete':
+        if (typeof payload.taskId === 'string') {
+          this.completeTask(uid, payload.taskId as TaskId);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'player:eliminate':
+        if (typeof payload.targetUid === 'string') {
+          this.eliminatePlayer(uid, payload.targetUid);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'detective:investigate':
+        if (typeof payload.targetUid === 'string') {
+          this.detectiveInvestigate(uid, payload.targetUid);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'doctor:protect':
+        if (typeof payload.targetUid === 'string') {
+          this.doctorProtect(uid, payload.targetUid);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'sabotage:trigger':
+        if (typeof payload.type === 'string') {
+          this.triggerSabotage(uid, payload.type as SabotageType);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'sabotage:repair':
+        this.repairSabotage(uid);
+        return { state: this.getClientStateForUser(uid) };
+      case 'meeting:report':
+        this.reportBody(uid, typeof payload.bodyId === 'string' ? payload.bodyId : undefined);
+        return { state: this.getClientStateForUser(uid) };
+      case 'meeting:emergency':
+        this.callEmergencyMeeting(uid);
+        return { state: this.getClientStateForUser(uid) };
+      case 'vote:cast':
+        if (typeof payload.targetUid === 'string') {
+          this.castVote(uid, payload.targetUid);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      case 'chat:send':
+        if (typeof payload.text === 'string') {
+          const ch =
+            payload.channel === 'lobby' ||
+            payload.channel === 'meeting' ||
+            payload.channel === 'spectator'
+              ? payload.channel
+              : undefined;
+          this.sendChatMessage(uid, payload.text, ch);
+        }
+        return { state: this.getClientStateForUser(uid) };
+      default:
+        throw new GameActionError('UNKNOWN_EVENT', `Unknown game action: ${event}`);
+    }
   }
 
   toggleReady(uid: string): void {
@@ -726,15 +872,15 @@ export class ImposterverseEngine {
     if (room.phase !== 'lobby') {
       throw new GameActionError('INVALID_PHASE', 'Settings can only be edited in the lobby.');
     }
-    if (typeof patch.maxPlayers === 'number') {
-      const clamped = Math.max(4, Math.min(10, Math.round(patch.maxPlayers)));
-      if (clamped < room.players.size) {
+    if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
+      const nextMax = Math.round(patch.maxPlayers);
+      if (nextMax > 0 && nextMax < room.players.size) {
         throw new GameActionError(
           'INVALID_SETTING',
           `Cannot set max players below current player count (${room.players.size}).`
         );
       }
-      room.settings.maxPlayers = clamped;
+      room.settings.maxPlayers = nextMax > 0 ? nextMax : 0;
     }
     if (typeof patch.revealRolesOnEject === 'boolean') {
       room.settings.revealRolesOnEject = patch.revealRolesOnEject;
@@ -793,14 +939,8 @@ export class ImposterverseEngine {
       throw new GameActionError('INVALID_PHASE', 'Match is already underway.');
     }
     const playerList = Array.from(room.players.values());
-    if (playerList.length < 4) {
-      throw new GameActionError(
-        'NOT_ENOUGH_PLAYERS',
-        `At least 4 players are required to start (${playerList.length}/4).`
-      );
-    }
-    if (playerList.length > room.settings.maxPlayers) {
-      throw new GameActionError('ROOM_FULL', 'Room exceeds maximum player limit.');
+    if (playerList.length < 1) {
+      throw new GameActionError('NOT_ENOUGH_PLAYERS', 'At least 1 player is needed in the room.');
     }
     const unready = playerList.filter((p) => !p.ready);
     if (unready.length > 0) {
@@ -818,7 +958,7 @@ export class ImposterverseEngine {
     const count = playerList.length;
     const shuffled = shuffleSecure(playerList);
 
-    const imposterCount = count >= 9 ? 2 : 1;
+    const imposterCount = count <= 1 ? 0 : count >= 14 ? 3 : count >= 9 ? 2 : 1;
     const includeDoctor = count >= 5;
     const includeDetective = count >= 4;
 
@@ -1528,12 +1668,22 @@ export class ImposterverseEngine {
       return true;
     }
 
+    const hasImposterInMatch = list.some((p) => p.role === 'imposter');
+    if (!hasImposterInMatch) {
+      return false;
+    }
+
     if (aliveImposters.length === 0) {
       this.finishMatch(room, 'crew', 'Every Imposter aboard the Skeld Cruiser was eliminated.');
       return true;
     }
 
-    if (aliveImposters.length >= aliveCrew.length) {
+    const imposterWinReached =
+      crewPlayers.length <= 1
+        ? aliveCrew.length === 0
+        : aliveImposters.length >= aliveCrew.length;
+
+    if (imposterWinReached) {
       this.finishMatch(
         room,
         'imposter',

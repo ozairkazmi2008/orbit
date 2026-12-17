@@ -83,22 +83,55 @@ export function SettingsView({
     .map((id) => userMap.get(id))
     .filter((u): u is UserPublic => Boolean(u));
 
+  if (isGuest) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 sm:p-6">
+          <div className="flex items-center gap-2.5 mb-1">
+            <Shield className="w-5 h-5 text-[#FF7EB6]" />
+            <h1 className="font-display text-xl font-bold text-[#F8F8FA]">Settings &amp; Privacy</h1>
+          </div>
+          <p className="text-xs text-[#9A98A8]">
+            You are currently exploring ORBIT as a guest. Your browsing session is saved on this device without creating a duplicate account.
+          </p>
+        </div>
+
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-[#F8F8FA]">Guest session</p>
+            <p className="text-xs text-[#9A98A8] mt-0.5">
+              Sign in or create an account to save privacy preferences, post thoughts, join live rooms, message friends, and customize your profile.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onExitGuest?.()}
+            className="px-4 py-2 rounded-xl orbit-gradient-btn text-white text-xs font-medium inline-flex items-center gap-1.5 transition-all"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign in / Create Account
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 sm:p-6 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 sm:p-6">
         <div className="flex items-center gap-2.5 mb-1">
-          <Shield className="w-5 h-5 text-[#D85465]" />
-          <h1 className="font-display text-xl font-bold text-[#1B1718]">Settings &amp; Privacy</h1>
+          <Shield className="w-5 h-5 text-[#FF7EB6]" />
+          <h1 className="font-display text-xl font-bold text-[#F8F8FA]">Settings &amp; Privacy</h1>
         </div>
-        <p className="text-xs text-[#6E6265]">
+        <p className="text-xs text-[#9A98A8]">
           Control your account visibility, messaging access, and safety preferences.
         </p>
 
         <form onSubmit={handleSaveSettings} className="mt-6 space-y-5">
-          <label className="flex items-start justify-between gap-4 p-4 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6]/65 cursor-pointer">
+          <label className="flex items-start justify-between gap-4 p-4 rounded-xl border border-white/[0.08] bg-[#16161F] cursor-pointer">
             <div>
-              <p className="text-sm font-semibold text-[#1B1718]">Private account</p>
-              <p className="text-xs text-[#6E6265] mt-0.5">
+              <p className="text-sm font-semibold text-[#F8F8FA]">Private account</p>
+              <p className="text-xs text-[#9A98A8] mt-0.5">
                 When enabled, new posts default to followers-only visibility.
               </p>
             </div>
@@ -106,29 +139,29 @@ export function SettingsView({
               type="checkbox"
               checked={isPrivateAccount}
               onChange={(e) => setIsPrivateAccount(e.target.checked)}
-              className="mt-1 accent-[#D85465] w-4 h-4"
+              className="mt-1 accent-[#F43F8E] w-4 h-4"
             />
           </label>
 
-          <div className="p-4 rounded-xl border border-[#EDE1E3] space-y-2">
-            <label htmlFor="msg-privacy" className="block text-sm font-semibold text-[#1B1718]">
+          <div className="p-4 rounded-xl border border-white/[0.08] bg-[#16161F]/60 space-y-2">
+            <label htmlFor="msg-privacy" className="block text-sm font-semibold text-[#F8F8FA]">
               Direct messages
             </label>
-            <p className="text-xs text-[#6E6265]">Choose who can initiate private messages with you.</p>
+            <p className="text-xs text-[#9A98A8]">Choose who can initiate private messages with you.</p>
             <select
               id="msg-privacy"
               value={allowMessagesFrom}
               onChange={(e) => setAllowMessagesFrom(e.target.value as 'everyone' | 'following')}
-              className="mt-1 w-full sm:w-64 px-3 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+              className="mt-1 w-full sm:w-64 px-3 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
             >
               <option value="everyone">Everyone on ORBIT</option>
               <option value="following">People I follow</option>
             </select>
           </div>
 
-          <div className="p-4 rounded-xl border border-[#EDE1E3] grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+          <div className="p-4 rounded-xl border border-white/[0.08] bg-[#16161F]/60 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
-              <label htmlFor="settings-dob" className="block text-xs font-semibold text-[#1B1718] mb-1.5">
+              <label htmlFor="settings-dob" className="block text-xs font-semibold text-[#F8F8FA] mb-1.5">
                 Date of birth
               </label>
               <input
@@ -136,15 +169,15 @@ export function SettingsView({
                 type="date"
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                className="w-full px-3 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
               />
             </div>
-            <label className="flex items-center gap-2 text-xs text-[#6E6265] pb-2 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-[#9A98A8] pb-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={showDob}
                 onChange={(e) => setShowDob(e.target.checked)}
-                className="accent-[#D85465]"
+                className="accent-[#F43F8E]"
               />
               Show date of birth on my profile
             </label>
@@ -152,7 +185,7 @@ export function SettingsView({
 
           <div className="flex items-center justify-between gap-3 pt-2">
             {savedMsg ? (
-              <span className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1">
+              <span className="text-xs font-medium text-emerald-400 inline-flex items-center gap-1">
                 <Check className="w-4 h-4" />
                 {savedMsg}
               </span>
@@ -162,7 +195,7 @@ export function SettingsView({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium transition-colors"
+              className="px-4 py-2 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-all"
             >
               {saving ? 'Saving...' : 'Save preferences'}
             </button>
@@ -172,27 +205,27 @@ export function SettingsView({
 
       {/* Blocked & Muted Accounts */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5">
           <div className="flex items-center gap-2 mb-3">
-            <ShieldBan className="w-4 h-4 text-[#D85465]" />
-            <h2 className="font-display text-sm font-bold text-[#1B1718]">
+            <ShieldBan className="w-4 h-4 text-[#FF7EB6]" />
+            <h2 className="font-display text-sm font-bold text-[#F8F8FA]">
               Blocked accounts ({blockedUsers.length})
             </h2>
           </div>
           {blockedUsers.length === 0 ? (
-            <p className="text-xs text-[#6E6265]">No blocked accounts.</p>
+            <p className="text-xs text-[#9A98A8]">No blocked accounts.</p>
           ) : (
             <div className="space-y-2">
               {blockedUsers.map((u) => (
                 <div key={u.uid} className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="xs" orbitRing={false} />
-                    <span className="text-xs font-medium text-[#1B1718] truncate">@{u.username}</span>
+                    <span className="text-xs font-medium text-[#F8F8FA] truncate">@{u.username}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => void unblockUser(currentUser.uid, u.uid)}
-                    className="text-xs text-[#C44556] hover:underline shrink-0"
+                    className="text-xs text-[#FF7EB6] hover:underline shrink-0"
                   >
                     Unblock
                   </button>
@@ -202,27 +235,27 @@ export function SettingsView({
           )}
         </div>
 
-        <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5">
           <div className="flex items-center gap-2 mb-3">
-            <VolumeX className="w-4 h-4 text-[#D85465]" />
-            <h2 className="font-display text-sm font-bold text-[#1B1718]">
+            <VolumeX className="w-4 h-4 text-[#FF7EB6]" />
+            <h2 className="font-display text-sm font-bold text-[#F8F8FA]">
               Muted accounts ({mutedUsers.length})
             </h2>
           </div>
           {mutedUsers.length === 0 ? (
-            <p className="text-xs text-[#6E6265]">No muted accounts.</p>
+            <p className="text-xs text-[#9A98A8]">No muted accounts.</p>
           ) : (
             <div className="space-y-2">
               {mutedUsers.map((u) => (
                 <div key={u.uid} className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="xs" orbitRing={false} />
-                    <span className="text-xs font-medium text-[#1B1718] truncate">@{u.username}</span>
+                    <span className="text-xs font-medium text-[#F8F8FA] truncate">@{u.username}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => void unmuteUser(currentUser.uid, u.uid)}
-                    className="text-xs text-[#C44556] hover:underline shrink-0"
+                    className="text-xs text-[#FF7EB6] hover:underline shrink-0"
                   >
                     Unmute
                   </button>
@@ -234,20 +267,20 @@ export function SettingsView({
       </div>
 
       {/* Account & Session */}
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)] flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-[#1B1718]">Account session</p>
-          <p className="text-xs text-[#6E6265] mt-0.5">
+          <p className="text-sm font-semibold text-[#F8F8FA]">Account session</p>
+          <p className="text-xs text-[#9A98A8] mt-0.5">
             {isGuest ? 'Exploring as Guest Explorer' : `Signed in as ${authUser.email}`}
           </p>
-          {resetMsg && <p className="mt-1 text-xs text-[#C44556]">{resetMsg}</p>}
+          {resetMsg && <p className="mt-1 text-xs text-[#FF7EB6]">{resetMsg}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {!isGuest && (
             <button
               type="button"
               onClick={() => void handleSendPasswordReset()}
-              className="px-3.5 py-2 rounded-xl border border-[#EDE1E3] hover:bg-[#FDF5F6] text-xs font-medium text-[#1B1718] inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#F8F8FA] inline-flex items-center gap-1.5"
             >
               <KeyRound className="w-3.5 h-3.5" />
               Reset password
@@ -262,7 +295,7 @@ export function SettingsView({
                 void signOut(auth);
               }
             }}
-            className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-medium text-red-700 inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl border border-red-500/30 bg-red-500/15 hover:bg-red-500/25 text-xs font-medium text-red-300 inline-flex items-center gap-1.5"
           >
             <LogOut className="w-3.5 h-3.5" />
             {isGuest ? 'Sign in / Create Account' : 'Sign out'}

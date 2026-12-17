@@ -17,6 +17,8 @@ import { EmptyState, OrbitAvatar } from './OrbitBrand';
 
 interface NotificationsViewProps {
   notifications: NotificationItem[];
+  isGuest?: boolean;
+  onRequireAuth?: (action: string) => void;
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
   onOpenConversation: (conversationId: string) => void;
@@ -24,34 +26,62 @@ interface NotificationsViewProps {
 
 export function NotificationsView({
   notifications,
+  isGuest = false,
+  onRequireAuth,
   onOpenProfile,
   onOpenCommunity,
   onOpenConversation,
 }: NotificationsViewProps) {
+  if (isGuest) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5">
+          <h1 className="font-display text-xl font-bold text-[#F8F8FA]">Notifications</h1>
+          <p className="text-xs text-[#9A98A8] mt-0.5">
+            Real-time updates from your Orbit and Communities.
+          </p>
+        </div>
+        <EmptyState
+          title="Sign in to see your notifications"
+          description="Followers, likes, replies, and private message alerts are available when you sign in to an ORBIT account."
+          action={
+            <button
+              type="button"
+              onClick={() => onRequireAuth?.('view your notifications')}
+              className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-colors"
+            >
+              Sign in / Create Account
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
   const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
 
   const getLabelAndIcon = (item: NotificationItem) => {
     switch (item.type) {
       case 'follow':
-        return { text: 'started following you', icon: <UserPlus className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'started following you', icon: <UserPlus className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'like':
-        return { text: 'liked your post', icon: <Heart className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'liked your post', icon: <Heart className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'comment':
-        return { text: 'commented on your post', icon: <MessageCircle className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'commented on your post', icon: <MessageCircle className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'reply':
-        return { text: 'replied to your comment', icon: <MessageCircle className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'replied to your comment', icon: <MessageCircle className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'mention':
-        return { text: 'mentioned you', icon: <AtSign className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'mentioned you', icon: <AtSign className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'community_request':
-        return { text: 'requested to join your Gravity Circle', icon: <Users className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'requested to join your community', icon: <Users className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'community_invite':
-        return { text: 'approved your Gravity Circle request', icon: <Users className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'approved your community request', icon: <Users className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'message':
-        return { text: 'sent you a private message', icon: <Mail className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'sent you a private message', icon: <Mail className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'snap':
-        return { text: 'sent you an ORBIT IT Snap', icon: <Camera className="w-3.5 h-3.5 text-[#D85465]" /> };
+        return { text: 'sent you an ORBIT IT Snap', icon: <Camera className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
       case 'snap_screenshot':
-        return { text: 'took a screenshot of your Snap', icon: <ShieldAlert className="w-3.5 h-3.5 text-amber-600" /> };
+        return { text: 'took a screenshot of your Snap', icon: <ShieldAlert className="w-3.5 h-3.5 text-amber-400" /> };
     }
   };
 
@@ -70,20 +100,20 @@ export function NotificationsView({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)] flex items-center justify-between gap-3">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold text-[#1B1718]">Notifications</h1>
-          <p className="text-xs text-[#6E6265] mt-0.5">
-            Real-time updates from your Orbit and Gravity Circles.
+          <h1 className="font-display text-xl font-bold text-[#F8F8FA]">Notifications</h1>
+          <p className="text-xs text-[#9A98A8] mt-0.5">
+            Real-time updates from your Orbit and Communities.
           </p>
         </div>
         {unreadIds.length > 0 && (
           <button
             type="button"
             onClick={() => void markAllNotificationsRead(unreadIds)}
-            className="px-3 py-1.5 rounded-xl border border-[#EDE1E3] hover:bg-[#FDF5F6] text-xs font-medium text-[#1B1718] inline-flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#E5E4EE] inline-flex items-center gap-1.5"
           >
-            <CheckCheck className="w-3.5 h-3.5 text-[#D85465]" />
+            <CheckCheck className="w-3.5 h-3.5 text-[#FF7EB6]" />
             Mark all read
           </button>
         )}
@@ -95,14 +125,14 @@ export function NotificationsView({
           description="When someone follows you, reacts to your posts, or sends a message, you'll see it here."
         />
       ) : (
-        <div className="bg-white border border-[#EDE1E3] rounded-2xl divide-y divide-[#EDE1E3] overflow-hidden shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl divide-y divide-white/[0.08] overflow-hidden">
           {notifications.map((item) => {
             const { text, icon } = getLabelAndIcon(item);
             return (
               <div
                 key={item.id}
                 className={`p-4 flex items-start justify-between gap-3 transition-colors ${
-                  item.read ? 'bg-white' : 'bg-[#FCEAEA]/45'
+                  item.read ? 'bg-[#13131A]' : 'bg-[#F43F8E]/10'
                 }`}
               >
                 <button
@@ -112,14 +142,14 @@ export function NotificationsView({
                 >
                   <OrbitAvatar src={item.actorAvatar} name={item.actorName} size="sm" orbitRing={false} />
                   <div className="min-w-0">
-                    <p className="text-sm text-[#1B1718] leading-snug">
+                    <p className="text-sm text-[#F8F8FA] leading-snug">
                       <span className="font-semibold">{item.actorName}</span>{' '}
-                      <span className="text-[#6E6265]">{text}</span>
+                      <span className="text-[#9A98A8]">{text}</span>
                     </p>
                     {item.targetPreview && (
-                      <p className="mt-1 text-xs text-[#6E6265] line-clamp-1">{item.targetPreview}</p>
+                      <p className="mt-1 text-xs text-[#9A98A8] line-clamp-1">{item.targetPreview}</p>
                     )}
-                    <p className="mt-1 text-[11px] text-[#6E6265] inline-flex items-center gap-1.5">
+                    <p className="mt-1 text-[11px] text-[#9A98A8] inline-flex items-center gap-1.5">
                       {icon}
                       <span>{formatRelativeTime(item.createdAt ? item.createdAt.toDate() : null)}</span>
                     </p>
@@ -129,7 +159,7 @@ export function NotificationsView({
                 <button
                   type="button"
                   onClick={() => void markNotificationRead(item.id, !item.read)}
-                  className="text-[11px] font-medium text-[#C44556] hover:underline shrink-0"
+                  className="text-[11px] font-medium text-[#FF7EB6] hover:underline shrink-0"
                 >
                   {item.read ? 'Mark unread' : 'Mark read'}
                 </button>

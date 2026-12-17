@@ -4,9 +4,9 @@ import {
   Timestamp,
   collection,
   doc,
+  getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   where,
 } from 'firebase/firestore';
@@ -16,17 +16,25 @@ import {
   Gamepad2,
   Home,
   Loader2,
-  Mail,
+  MessageCircle,
   Orbit,
   Plus,
+  Radio,
   Search,
   Settings,
   User as UserIcon,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { initAnalytics, setAnalyticsUserId, trackPageView } from './lib/analytics';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
+import {
+  initGuestSessionState,
+  pauseGuestSession,
+  startOrResumeGuestSession,
+  touchGuestSession,
+} from './lib/guestSession';
 import { clearAuthorizedChatMediaCache } from './lib/media';
 import {
   deduplicateUsers,
@@ -44,7 +52,6 @@ import type {
   NotificationItem,
   OrbitView,
   Post,
-  Story,
   UserPrivateInfo,
   UserPublic,
 } from './types/orbit';
@@ -53,59 +60,86 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExploreView } from './components/ExploreView';
 import { GamingHubView } from './components/gaming/GamingHubView';
 import { GravityCirclesView } from './components/GravityCirclesView';
+import { LiveRoomsView } from './components/LiveRoomsView';
 import { MessagesView } from './components/MessagesView';
 import { CreatePostModal, ReportModal } from './components/Modals';
 import { NotificationsView } from './components/NotificationsView';
-import { EmptyState, OrbitAvatar, OrbitItCameraLogo, OrbitLogoMark } from './components/OrbitBrand';
+import {
+  EmptyState,
+  OrbitAvatar,
+  OrbitItCameraLogo,
+  OrbitLogoMark,
+  OrbitWordmark,
+} from './components/OrbitBrand';
 import { OrbitItView } from './components/OrbitItView';
 import { PostCard } from './components/PostCard';
 import { PostComposer } from './components/PostComposer';
 import { ProfileSetupWizard } from './components/ProfileSetupWizard';
 import { ProfileView } from './components/ProfileView';
 import { SettingsView } from './components/SettingsView';
-import { StoriesBar } from './components/StoriesBar';
 
 function OrbitShell() {
   const [authReady, setAuthReady] = React.useState(false);
   const [authUser, setAuthUser] = React.useState<FirebaseUser | null>(null);
   const [realCurrentUser, setRealCurrentUser] = React.useState<UserPublic | null>(null);
-  const [isGuestMode, setIsGuestMode] = React.useState<boolean>(
-    () => localStorage.getItem('orbit_guest_mode') === '1'
+
+  const [initialGuestState] = React.useState(() => initGuestSessionState());
+  const [isGuestMode, setIsGuestMode] = React.useState<boolean>(initialGuestState.active);
+  const [guestId, setGuestId] = React.useState<string>(initialGuestState.guestId);
+  const [guestNotice, setGuestNotice] = React.useState<string>(
+    initialGuestState.status === 'expired' ? initialGuestState.notice : ''
+  );
+  const [legacyGuestBanner, setLegacyGuestBanner] = React.useState<string>(
+    initialGuestState.status === 'legacy_migrated' ? initialGuestState.notice : ''
+  );
+  const [authPromptReason, setAuthPromptReason] = React.useState<string | null>(null);
+  const [publicFeedError, setPublicFeedError] = React.useState('');
+  const [publicRefreshNonce, setPublicRefreshNonce] = React.useState(0);
+
+  const isAccountVerified = React.useCallback((user: FirebaseUser | null): boolean => {
+    if (!user || user.isAnonymous) return false;
+    return user.emailVerified || user.providerData.some((p) => p.providerId === 'google.com');
+  }, []);
+
+  const isGuestActive = !isAccountVerified(authUser) && isGuestMode;
+
+  const guestUser: UserPublic = React.useMemo(
+    () => ({
+      uid: guestId || 'guest_explorer',
+      username: 'guest_explorer',
+      displayName: 'Guest Explorer',
+      bio: 'Browsing public posts and profiles on ORBIT as a guest.',
+      location: '',
+      website: '',
+      avatarUrl: '',
+      coverUrl: '',
+      interests: ['Explore', 'Community'],
+      isPrivate: false,
+      followersCount: 0,
+      followingCount: 0,
+      postsCount: 0,
+      profileCompleted: true,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    }),
+    [guestId]
   );
 
-  const guestUser: UserPublic = React.useMemo(() => ({
-    uid: authUser?.uid || 'guest_user_' + Math.random().toString(36).slice(2, 9),
-    username: 'guest_explorer',
-    displayName: 'Guest Explorer',
-    bio: 'Exploring ORBIT in guest mode',
-    location: '',
-    website: '',
-    avatarUrl: '',
-    coverUrl: '',
-    interests: ['Explore', 'Gaming', 'Community'],
-    isPrivate: false,
-    followersCount: 0,
-    followingCount: 0,
-    postsCount: 0,
-    profileCompleted: true,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
-  }), [authUser]);
-
-  const currentUser = realCurrentUser || (isGuestMode ? guestUser : null);
-  const effectiveAuthUser = authUser || ({
-    uid: currentUser?.uid || 'guest_user',
-    email: 'guest@orbiting.devs.surf',
-    emailVerified: false,
-    isAnonymous: true,
-  } as unknown as FirebaseUser);
+  const currentUser = realCurrentUser || (isGuestActive ? guestUser : null);
+  const effectiveAuthUser =
+    authUser ||
+    ({
+      uid: currentUser?.uid || 'guest_explorer',
+      email: '',
+      emailVerified: false,
+      isAnonymous: true,
+    } as unknown as FirebaseUser);
   const [privateInfo, setPrivateInfo] = React.useState<UserPrivateInfo | null>(null);
   const [loadingProfile, setLoadingProfile] = React.useState(false);
   const [editingProfile, setEditingProfile] = React.useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = React.useState(false);
 
-  // Navigation & selections
-  const [view, setView] = React.useState<OrbitView>('home');
+  const [view, setView] = React.useState<OrbitView>('messages');
   const [selectedProfileUid, setSelectedProfileUid] = React.useState<string | null>(null);
   const [selectedCommunityId, setSelectedCommunityId] = React.useState<string | null>(null);
   const [selectedConversationId, setSelectedConversationId] = React.useState<string | null>(null);
@@ -126,7 +160,6 @@ function OrbitShell() {
   const [usersError, setUsersError] = React.useState('');
   const [publicPosts, setPublicPosts] = React.useState<Post[]>([]);
   const [ownPosts, setOwnPosts] = React.useState<Post[]>([]);
-  const [stories, setStories] = React.useState<Story[]>([]);
   const [communities, setCommunities] = React.useState<Community[]>([]);
   const [joinedCommunityIds, setJoinedCommunityIds] = React.useState<Set<string>>(new Set());
   const [followingIds, setFollowingIds] = React.useState<Set<string>>(new Set());
@@ -134,17 +167,13 @@ function OrbitShell() {
   const [blockedUserIds, setBlockedUserIds] = React.useState<Set<string>>(new Set());
   const [mutedUserIds, setMutedUserIds] = React.useState<Set<string>>(new Set());
   const [conversations, setConversations] = React.useState<Conversation[]>([]);
-  const [conversationsLoading, setConversationsLoading] = React.useState(true);
+  const [conversationsLoading, setConversationsLoading] = React.useState(false);
   const [conversationsError, setConversationsError] = React.useState('');
   const [pendingConversation, setPendingConversation] = React.useState<Conversation | null>(null);
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
+  const [presenceMap, setPresenceMap] = React.useState<Record<string, boolean>>({});
 
   const [viewedExternalUser, setViewedExternalUser] = React.useState<UserPublic | null>(null);
-
-  const isAccountVerified = React.useCallback((user: FirebaseUser | null): boolean => {
-    if (!user) return false;
-    return user.emailVerified || user.providerData.some((p) => p.providerId === 'google.com');
-  }, []);
 
   const loadAuthenticatedProfile = React.useCallback(async (user: FirebaseUser) => {
     setLoadingProfile(true);
@@ -174,28 +203,28 @@ function OrbitShell() {
       setAuthUser(user);
       setAuthReady(true);
       if (isAccountVerified(user)) {
+        pauseGuestSession();
+        setIsGuestMode(false);
+        setGuestNotice('');
+        setLegacyGuestBanner('');
+        setAuthPromptReason(null);
         void loadAuthenticatedProfile(user!);
       } else {
         clearAuthorizedChatMediaCache();
         setRealCurrentUser(null);
         setPrivateInfo(null);
-        setView('home');
-        setSelectedProfileUid(null);
-        setSelectedCommunityId(null);
         setSelectedConversationId(null);
         setPendingConversation(null);
-        setViewedExternalUser(null);
         setConversations([]);
+        setConversationsLoading(false);
+        setConversationsError('');
         setNotifications([]);
-        setPublicPosts([]);
         setOwnPosts([]);
-        setStories([]);
         setFollowingIds(new Set());
         setBookmarkedPostIds(new Set());
         setBlockedUserIds(new Set());
         setMutedUserIds(new Set());
         setJoinedCommunityIds(new Set());
-        setAllUsers([]);
         setOnboardingDismissed(false);
         setEditingProfile(false);
       }
@@ -207,6 +236,12 @@ function OrbitShell() {
     if (!authReady) return;
     setAnalyticsUserId(isAccountVerified(authUser) ? authUser!.uid : null);
   }, [authReady, authUser, isAccountVerified]);
+
+  React.useEffect(() => {
+    if (isGuestActive) {
+      touchGuestSession();
+    }
+  }, [isGuestActive, view]);
 
   const handleVerifiedRefresh = async (): Promise<boolean> => {
     if (!auth.currentUser) return false;
@@ -221,26 +256,13 @@ function OrbitShell() {
     return false;
   };
 
-  // Subscribe to live Firestore state ONLY when authReady && verified && profile exists
-  const uid = isAccountVerified(authUser) && currentUser ? currentUser.uid : null;
-
+  // 1) Shared Public Firestore subscriptions (unified across verified accounts AND guests)
   React.useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady) return;
 
     const unsubs: Array<() => void> = [];
 
-    // 1. Current user's own profile doc
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'users', uid),
-        (snap) => {
-          if (snap.exists()) setRealCurrentUser(snap.data() as UserPublic);
-        },
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
-      )
-    );
-
-    // 2. Registered users directory (no orderBy so docs without createdAt are never omitted)
+    // Registered users directory (public profile fields only, zero PII)
     setUsersLoading(true);
     setUsersError('');
     unsubs.push(
@@ -258,18 +280,57 @@ function OrbitShell() {
       )
     );
 
-    // 3. Public posts (sorted client-side to avoid composite index dependency)
+    // Public posts (central database; sorted client-side)
+    setPublicFeedError('');
     unsubs.push(
       onSnapshot(
         query(collection(db, 'posts'), where('visibility', '==', 'public'), limit(60)),
         (snap) => {
           setPublicPosts(snap.docs.map((d) => d.data() as Post));
+          setPublicFeedError('');
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'posts')
+        (err) => {
+          setPublicFeedError(formatReadableError(err, 'Unable to load public posts right now.'));
+        }
       )
     );
 
-    // 4. Own posts (includes followers-only / community posts authored by current user)
+    // Gravity Circles directory
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'communities'), limit(50)),
+        (snap) => {
+          setCommunities(snap.docs.map((d) => d.data() as Community));
+        },
+        () => {}
+      )
+    );
+
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [authReady, publicRefreshNonce]);
+
+  // 2) Account-scoped private & personal Firestore subscriptions (ONLY for verified registered accounts)
+  const uid = isAccountVerified(authUser) && realCurrentUser ? realCurrentUser.uid : null;
+
+  React.useEffect(() => {
+    if (!authReady || !uid) return;
+
+    const unsubs: Array<() => void> = [];
+
+    // 1. Current user's own profile doc
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'users', uid),
+        (snap) => {
+          if (snap.exists()) setRealCurrentUser(snap.data() as UserPublic);
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+      )
+    );
+
+    // 2. Own posts (includes followers-only / community posts authored by current user)
     unsubs.push(
       onSnapshot(
         query(collection(db, 'posts'), where('authorId', '==', uid), limit(50)),
@@ -277,28 +338,6 @@ function OrbitShell() {
           setOwnPosts(snap.docs.map((d) => d.data() as Post));
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'posts')
-      )
-    );
-
-    // 5. Stories
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'stories'), orderBy('createdAt', 'desc'), limit(50)),
-        (snap) => {
-          setStories(snap.docs.map((d) => d.data() as Story));
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'stories')
-      )
-    );
-
-    // 6. Gravity Circles
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'communities'), limit(50)),
-        (snap) => {
-          setCommunities(snap.docs.map((d) => d.data() as Community));
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
       )
     );
 
@@ -357,8 +396,8 @@ function OrbitShell() {
         (snap) => {
           const list = snap.docs.map((d) => d.data() as Conversation);
           list.sort((a, b) => {
-            const ta = a.lastMessageAt ? a.lastMessageAt.toMillis() : 0;
-            const tb = b.lastMessageAt ? b.lastMessageAt.toMillis() : 0;
+            const ta = a.lastMessageAt?.toMillis() ?? a.updatedAt?.toMillis() ?? Date.now();
+            const tb = b.lastMessageAt?.toMillis() ?? b.updatedAt?.toMillis() ?? Date.now();
             return tb - ta;
           });
           setConversations(list);
@@ -452,6 +491,55 @@ function OrbitShell() {
     };
   }, [uid, communities]);
 
+  // Fetch genuine presence docs for directory members (only when signed in, never fabricated)
+  React.useEffect(() => {
+    if (!authReady || !uid || allUsers.length === 0) {
+      setPresenceMap({});
+      return;
+    }
+
+    let cancelled = false;
+    const targetUids = allUsers
+      .map((u) => u.uid)
+      .filter((id) => id && id !== uid)
+      .slice(0, 30);
+
+    const loadPresence = async () => {
+      const next: Record<string, boolean> = {};
+      const now = Date.now();
+      await Promise.all(
+        targetUids.map(async (targetUid) => {
+          try {
+            const snap = await getDoc(doc(db, 'presence', targetUid));
+            if (snap.exists()) {
+              const data = snap.data() as { online?: boolean; lastSeenAt?: Timestamp };
+              const fresh =
+                !data.lastSeenAt || now - data.lastSeenAt.toMillis() < 180_000;
+              next[targetUid] = Boolean(data.online && fresh);
+            }
+          } catch {
+            // Presence doc not readable or unavailable
+          }
+        })
+      );
+      if (!cancelled) {
+        setPresenceMap(next);
+      }
+    };
+
+    void loadPresence();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void loadPresence();
+      }
+    }, 60_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authReady, uid, allUsers]);
+
   // Merge and sort posts chronologically
   const allPosts = React.useMemo(() => {
     const map = new Map<string, Post>();
@@ -468,13 +556,13 @@ function OrbitShell() {
 
   const homeFeedPosts = React.useMemo(() => {
     if (!currentUser) return [];
-    if (feedFilter === 'following') {
+    if (!isGuestActive && feedFilter === 'following') {
       return allPosts.filter(
         (p) => p.authorId === currentUser.uid || followingIds.has(p.authorId)
       );
     }
     return allPosts;
-  }, [allPosts, feedFilter, currentUser, followingIds]);
+  }, [allPosts, feedFilter, currentUser, followingIds, isGuestActive]);
 
   // Right sidebar computed strictly from real records
   const suggestedUsers = React.useMemo(() => {
@@ -641,12 +729,13 @@ function OrbitShell() {
 
     const routeMap: Record<OrbitView, { path: string; title: string }> = {
       home: { path: '/home', title: 'ORBIT — Home' },
-      explore: { path: '/explore', title: 'ORBIT — Explore' },
+      explore: { path: '/discover', title: 'ORBIT — Discover' },
       'orbit-it': { path: '/orbit-it', title: 'ORBIT — ORBIT IT' },
       circles: {
         path: selectedCommunityId ? `/circles/${selectedCommunityId}` : '/circles',
-        title: 'ORBIT — Gravity Circles',
+        title: 'ORBIT — Communities',
       },
+      live: { path: '/live', title: 'ORBIT — Live Rooms' },
       messages: {
         path: selectedConversationId ? '/messages/thread' : '/messages',
         title: 'ORBIT — Messages',
@@ -679,38 +768,53 @@ function OrbitShell() {
     selectedProfileUid,
   ]);
 
+  const handleContinueAsGuest = () => {
+    const session = startOrResumeGuestSession();
+    setGuestId(session.guestId);
+    setGuestNotice('');
+    setIsGuestMode(true);
+    setAuthPromptReason(null);
+  };
+
+  const handleGoToSignIn = () => {
+    pauseGuestSession();
+    setIsGuestMode(false);
+    setAuthPromptReason(null);
+    if (auth.currentUser && !isAccountVerified(auth.currentUser)) {
+      void signOut(auth);
+    }
+  };
+
   // Loading gate
-  if (!authReady || (isAccountVerified(authUser) && loadingProfile && !currentUser)) {
+  if (!authReady || (isAccountVerified(authUser) && loadingProfile && !realCurrentUser)) {
     return (
-      <div className="min-h-screen bg-[#FFFDFB] flex flex-col items-center justify-center gap-3">
-        <OrbitLogoMark size={38} />
-        <Loader2 className="w-5 h-5 text-[#D85465] animate-spin" />
+      <div className="min-h-screen bg-[#09090D] flex flex-col items-center justify-center gap-3">
+        <OrbitLogoMark size={40} />
+        <Loader2 className="w-5 h-5 text-[#F43F8E] animate-spin" />
       </div>
     );
   }
 
   // Unauthenticated or unverified email gate (unless guest mode)
-  if ((!authUser || !isAccountVerified(authUser)) && !isGuestMode) {
+  if (!isAccountVerified(authUser) && !isGuestMode) {
     return (
       <AuthScreen
         unverifiedUser={authUser && !isAccountVerified(authUser) ? authUser : null}
         onVerifiedRefresh={handleVerifiedRefresh}
-        onContinueAsGuest={() => {
-          localStorage.setItem('orbit_guest_mode', '1');
-          setIsGuestMode(true);
-        }}
+        onContinueAsGuest={handleContinueAsGuest}
+        guestNotice={guestNotice}
       />
     );
   }
 
-  // Profile Setup Wizard (first-time onboarding or explicit Edit Profile)
-  if (!currentUser || editingProfile || needsOnboarding) {
+  // Profile Setup Wizard (first-time onboarding or explicit Edit Profile for verified accounts only)
+  if (!currentUser || (!isGuestActive && (editingProfile || needsOnboarding))) {
     return (
       <ProfileSetupWizard
         authUser={effectiveAuthUser}
-        existingProfile={currentUser}
+        existingProfile={realCurrentUser}
         existingPrivate={privateInfo}
-        isEditingExisting={Boolean(currentUser && editingProfile)}
+        isEditingExisting={Boolean(realCurrentUser && editingProfile)}
         onComplete={async () => {
           localStorage.setItem(`orbit_onboarding_seen_${effectiveAuthUser.uid}`, '1');
           setOnboardingDismissed(true);
@@ -719,7 +823,7 @@ function OrbitShell() {
             await loadAuthenticatedProfile(authUser);
           }
         }}
-        onCancel={currentUser && editingProfile ? () => setEditingProfile(false) : undefined}
+        onCancel={realCurrentUser && editingProfile ? () => setEditingProfile(false) : undefined}
       />
     );
   }
@@ -729,20 +833,29 @@ function OrbitShell() {
     (viewedExternalUser && viewedExternalUser.uid === selectedProfileUid ? viewedExternalUser : null) ||
     currentUser;
 
-  const navItems: Array<{
+  const primaryNavItems: Array<{
     id: OrbitView;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'explore', label: 'Explore', icon: Compass },
-    { id: 'orbit-it', label: 'ORBIT IT', icon: Orbit },
-    { id: 'circles', label: 'Gravity Circles', icon: Users },
-    { id: 'messages', label: 'Messages', icon: Mail, badge: unreadMessagesCount },
+    { id: 'messages', label: 'Messages', icon: MessageCircle, badge: unreadMessagesCount },
+    { id: 'explore', label: 'Discover', icon: Compass },
+    { id: 'circles', label: 'Communities', icon: Users },
+    { id: 'live', label: 'Live', icon: Radio },
     { id: 'gaming', label: 'Gaming', icon: Gamepad2 },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },
     { id: 'profile', label: 'Profile', icon: UserIcon },
+  ];
+
+  const secondaryNavItems: Array<{
+    id: OrbitView;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { id: 'home', label: 'Public Feed', icon: Home },
+    { id: 'orbit-it', label: 'ORBIT IT', icon: Orbit },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -752,44 +865,50 @@ function OrbitShell() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'explore', label: 'Explore', icon: Compass },
-    { id: 'orbit-it', label: 'ORBIT IT', icon: Orbit },
-    { id: 'circles', label: 'Circles', icon: Users },
-    { id: 'messages', label: 'Messages', icon: Mail, badge: unreadMessagesCount },
+    { id: 'messages', label: 'Messages', icon: MessageCircle, badge: unreadMessagesCount },
+    { id: 'explore', label: 'Discover', icon: Compass },
+    { id: 'circles', label: 'Communities', icon: Users },
+    { id: 'live', label: 'Live', icon: Radio },
+    { id: 'gaming', label: 'Gaming', icon: Gamepad2 },
+    { id: 'profile', label: 'Profile', icon: UserIcon },
   ];
 
   return (
-    <div className="min-h-screen bg-[#FFFDFB] text-[#1B1718]">
+    <div className="min-h-screen bg-[#09090D] text-[#F8F8FA]">
       {/* Mobile Compact Header */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-[#FFFDFB]/95 backdrop-blur-md border-b border-[#EDE1E3] px-4 flex items-center justify-between">
+      <header className="lg:hidden sticky top-0 z-30 h-13 bg-[#09090D]/95 backdrop-blur-md border-b border-white/[0.08] px-3.5 flex items-center justify-between">
         <button
           type="button"
-          onClick={() => setView('home')}
+          onClick={() => setView('messages')}
           className="inline-flex items-center gap-2 min-h-[44px]"
         >
-          <OrbitLogoMark size={26} />
-          <span className="font-display text-base font-bold tracking-tight text-[#1B1718]">ORBIT</span>
+          <OrbitWordmark size="sm" showSwoosh={false} />
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            aria-label="ORBIT Gaming"
-            onClick={() => setView('gaming')}
-            className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center transition-colors ${
-              view === 'gaming'
-                ? 'bg-[#FCEAEA] border-[#D85465] text-[#C24253]'
-                : 'border-[#EDE1E3] bg-white hover:bg-[#FDF5F6] text-[#1B1718]'
+            aria-label="Open ORBIT IT"
+            onClick={() => setView('orbit-it')}
+            className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
+              view === 'orbit-it'
+                ? 'bg-[#F43F8E]/15 border-[#F43F8E]'
+                : 'border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A]'
             }`}
           >
-            <Gamepad2 className="w-4 h-4" />
+            <OrbitItCameraLogo size={22} animated={false} />
           </button>
           <button
             type="button"
-            aria-label="Create post"
-            onClick={() => setCreatePostOpen(true)}
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white flex items-center justify-center transition-colors shadow-2xs"
+            aria-label="Share a thought"
+            onClick={() => {
+              if (isGuestActive) {
+                setAuthPromptReason('publish posts');
+              } else {
+                setCreatePostOpen(true);
+              }
+            }}
+            className="min-h-[38px] min-w-[38px] rounded-xl orbit-gradient-btn text-white flex items-center justify-center transition-all"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -797,44 +916,49 @@ function OrbitShell() {
             type="button"
             aria-label="Notifications"
             onClick={() => setView('notifications')}
-            className="relative min-h-[40px] min-w-[40px] rounded-xl border border-[#EDE1E3] bg-white hover:bg-[#FDF5F6] flex items-center justify-center text-[#1B1718] transition-colors"
+            className={`relative min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
+              view === 'notifications'
+                ? 'bg-[#F43F8E]/15 border-[#F43F8E] text-[#FF7EB6]'
+                : 'border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#E5E4EE]'
+            }`}
           >
             <Bell className="w-4 h-4" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-[#D85465] text-white text-[10px] font-bold tabular-nums">
+              <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-[#F43F8E] text-white text-[10px] font-bold tabular-nums">
                 {unreadNotificationsCount}
               </span>
             )}
           </button>
           <button
             type="button"
-            aria-label="Profile"
-            onClick={() => openProfile(currentUser.uid)}
-            className="rounded-full min-h-[40px] min-w-[40px] flex items-center justify-center"
+            aria-label="Settings"
+            onClick={() => setView('settings')}
+            className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
+              view === 'settings'
+                ? 'bg-[#F43F8E]/15 border-[#F43F8E] text-[#FF7EB6]'
+                : 'border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#9A98A8]'
+            }`}
           >
-            <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="sm" />
+            <Settings className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Main 3-Column Desktop Container */}
-      <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 py-5 lg:py-7 pb-24 lg:pb-12 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-start">
+      {/* Main Desktop Container */}
+      <div className="max-w-[1400px] mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-5 lg:py-6 pb-20 lg:pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Left Navigation Sidebar (Desktop) */}
-        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between sticky top-6 bg-white border border-[#EDE1E3] rounded-2xl p-4 min-h-[calc(100vh-3.5rem)] shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between sticky top-6 bg-[#111118] border border-white/[0.08] rounded-3xl p-4 min-h-[calc(100vh-3.25rem)] shadow-[0_14px_40px_-14px_rgba(0,0,0,0.8)]">
           <div>
             <button
               type="button"
-              onClick={() => setView('home')}
-              className="flex items-center gap-2.5 px-2.5 py-2 mb-6"
+              onClick={() => setView('messages')}
+              className="flex items-center px-2 py-2 mb-5"
             >
-              <OrbitLogoMark size={30} />
-              <span className="font-display text-xl font-bold tracking-tight text-[#1B1718]">
-                ORBIT
-              </span>
+              <OrbitWordmark size="md" showSwoosh />
             </button>
 
             <nav aria-label="Primary navigation" className="space-y-1">
-              {navItems.map((item) => {
+              {primaryNavItems.map((item) => {
                 const Icon = item.icon;
                 const active =
                   view === item.id &&
@@ -848,15 +972,46 @@ function OrbitShell() {
                       if (item.id === 'circles') setSelectedCommunityId(null);
                       setView(item.id);
                     }}
-                    className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-sm font-medium transition-colors whitespace-nowrap ${
+                    className={`w-full px-3 py-2.5 rounded-2xl flex items-center justify-between text-sm font-semibold transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#1B1718] hover:bg-[#FDF5F6]'
+                        ? 'bg-[#F43F8E]/15 text-[#FF7EB6] border border-[#F43F8E]/25'
+                        : 'text-[#D4D2DF] hover:text-white hover:bg-[#181822] border border-transparent'
                     }`}
                   >
                     <span className="inline-flex items-center gap-3">
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FF559F]' : 'text-[#8C8A9B]'}`} />
+                      <span>{item.label}</span>
+                    </span>
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#F43F8E] text-white text-[10px] font-bold tabular-nums">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="my-4 border-t border-white/[0.08]" />
+
+            <nav aria-label="More options" className="space-y-1">
+              {secondaryNavItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setView(item.id)}
+                    className={`w-full px-3 py-2 rounded-2xl flex items-center justify-between text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#F43F8E]/15 text-[#FF7EB6] font-semibold'
+                        : 'text-[#9A98A8] hover:text-white hover:bg-[#181822]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
                       {item.id === 'orbit-it' ? (
-                        <OrbitItCameraLogo size={24} animated />
+                        <OrbitItCameraLogo size={20} animated />
                       ) : (
                         <Icon className="w-4 h-4 shrink-0" />
                       )}
@@ -865,7 +1020,7 @@ function OrbitShell() {
                       </span>
                     </span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#D85465] text-white text-[10px] font-semibold tabular-nums">
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#F43F8E] text-white text-[10px] font-bold tabular-nums">
                         {item.badge}
                       </span>
                     )}
@@ -876,61 +1031,91 @@ function OrbitShell() {
 
             <button
               type="button"
-              onClick={() => setCreatePostOpen(true)}
-              className="mt-5 w-full py-2.5 px-4 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shadow-2xs"
+              onClick={() => {
+                if (isGuestActive) {
+                  setAuthPromptReason('publish posts');
+                } else {
+                  setCreatePostOpen(true);
+                }
+              }}
+              className="mt-3 w-full py-2.5 px-4 rounded-2xl orbit-gradient-btn text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Create Post
+              Share Thought
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => openProfile(currentUser.uid)}
-            className="mt-6 pt-4 border-t border-[#EDE1E3] flex items-center gap-2.5 text-left hover:opacity-85 transition-opacity"
+            className="mt-6 pt-4 border-t border-white/[0.08] flex items-center gap-2.5 text-left hover:opacity-85 transition-opacity"
           >
             <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="sm" />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#1B1718] truncate">
+              <p className="text-xs font-semibold text-[#F8F8FA] truncate">
                 {currentUser.displayName}
               </p>
-              <p className="text-[11px] text-[#6E6265] truncate">@{currentUser.username}</p>
+              <p className="text-[11px] text-[#9A98A8] truncate">@{currentUser.username}</p>
             </div>
           </button>
         </aside>
 
         {/* Central Main Column */}
-        <main className={view === 'messages' || view === 'orbit-it' || view === 'gaming' ? 'lg:col-span-9 xl:col-span-10 min-w-0' : 'lg:col-span-6 xl:col-span-7 min-w-0 space-y-5'}>
+        <main
+          className={
+            view === 'messages' || view === 'orbit-it' || view === 'gaming' || view === 'live'
+              ? 'lg:col-span-9 xl:col-span-10 min-w-0'
+              : 'lg:col-span-6 xl:col-span-7 min-w-0 space-y-5'
+          }
+        >
+          {legacyGuestBanner && (
+            <div className="p-3 rounded-2xl bg-[#16161F] border border-white/[0.08] flex items-start justify-between gap-3 text-xs text-[#C6C4D2]">
+              <span>{legacyGuestBanner}</span>
+              <button
+                type="button"
+                onClick={() => setLegacyGuestBanner('')}
+                aria-label="Dismiss notice"
+                className="p-0.5 text-[#9A98A8] hover:text-white shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {view === 'home' && (
             <>
-              <StoriesBar
+              <PostComposer
                 currentUser={currentUser}
-                stories={stories}
-                followingIds={followingIds}
+                isGuest={isGuestActive}
+                onRequireAuth={setAuthPromptReason}
               />
 
-              <PostComposer currentUser={currentUser} />
-
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <div className="flex items-center gap-1 p-1 bg-white border border-[#EDE1E3] rounded-xl shadow-[0_1px_6px_-2px_rgba(38,22,26,0.04)]">
+                <div className="flex items-center gap-1 p-1 bg-[#13131A] border border-white/[0.08] rounded-xl">
                   <button
                     type="button"
                     onClick={() => setFeedFilter('all')}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       feedFilter === 'all'
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#1B1718]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-white'
                     }`}
                   >
                     All updates
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFeedFilter('following')}
+                    onClick={() => {
+                      if (isGuestActive) {
+                        setAuthPromptReason('view a personalized Following feed');
+                        return;
+                      }
+                      setFeedFilter('following');
+                    }}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       feedFilter === 'following'
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#1B1718]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-white'
                     }`}
                   >
                     Following
@@ -938,19 +1123,34 @@ function OrbitShell() {
                 </div>
               </div>
 
-              {homeFeedPosts.length === 0 ? (
+              {publicFeedError && homeFeedPosts.length === 0 ? (
                 <EmptyState
-                  title="Your Orbit starts here."
-                  description="Follow people and Gravity Circles to see their updates, or share your first post above."
+                  title="Could not load public feed"
+                  description={publicFeedError}
+                  illustration="feed"
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setPublicRefreshNonce((n) => n + 1)}
+                      className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-colors"
+                    >
+                      Retry
+                    </button>
+                  }
+                />
+              ) : homeFeedPosts.length === 0 ? (
+                <EmptyState
+                  title="Start the conversation."
+                  description="Share your thoughts, feelings, and questions above, or explore public discussions and Communities."
                   illustration="feed"
                   action={
                     <button
                       type="button"
                       onClick={() => setView('explore')}
-                      className="px-4 py-2.5 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                      className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
                     >
                       <Compass className="w-4 h-4" />
-                      Discover people &amp; circles
+                      Discover people &amp; communities
                     </button>
                   }
                 />
@@ -962,16 +1162,22 @@ function OrbitShell() {
                       post={post}
                       currentUser={currentUser}
                       isBookmarked={bookmarkedPostIds.has(post.id)}
+                      isGuest={isGuestActive}
+                      onRequireAuth={setAuthPromptReason}
                       onOpenProfile={openProfile}
                       onOpenCommunity={openCommunity}
                       onSearchTag={openExploreWithQuery}
-                      onReportPost={(p) =>
+                      onReportPost={(p) => {
+                        if (isGuestActive) {
+                          setAuthPromptReason('report content');
+                          return;
+                        }
                         setReportTarget({
                           type: 'post',
                           id: p.id,
                           label: `Post by @${p.authorUsername}`,
-                        })
-                      }
+                        });
+                      }}
                     />
                   ))}
                 </div>
@@ -990,52 +1196,100 @@ function OrbitShell() {
               followingIds={followingIds}
               bookmarkedPostIds={bookmarkedPostIds}
               blockedUserIds={blockedUserIds}
+              presenceMap={presenceMap}
               initialQuery={exploreQuery}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
               onRefreshUsers={refreshUsers}
               onOpenProfile={openProfile}
               onOpenCommunity={openCommunity}
-              onReportPost={(p) =>
+              onOpenConversation={openConversation}
+              onReportPost={(p) => {
+                if (isGuestActive) {
+                  setAuthPromptReason('report content');
+                  return;
+                }
                 setReportTarget({
                   type: 'post',
                   id: p.id,
                   label: `Post by @${p.authorUsername}`,
-                })
-              }
+                });
+              }}
             />
           )}
 
-          {view === 'orbit-it' && (
-            <OrbitItView
+          {view === 'live' && (
+            <LiveRoomsView
               currentUser={currentUser}
-              allUsers={allUsers}
-              followingIds={followingIds}
-              blockedUserIds={blockedUserIds}
-              conversations={conversations}
-              onOpenConversation={(conv) => {
-                setPendingConversation(conv);
-                setSelectedConversationId(conv.id);
-                setView('messages');
-              }}
-              onBackHome={() => setView('home')}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
+              onOpenProfile={openProfile}
             />
           )}
+
+          {view === 'orbit-it' &&
+            (isGuestActive ? (
+              <EmptyState
+                title="ORBIT IT requires an account"
+                description="Sign in or create an ORBIT account to capture and send private snaps to your friends."
+                action={
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGoToSignIn}
+                      className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-colors"
+                    >
+                      Sign in / Create Account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('messages')}
+                      className="px-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-sm font-medium text-[#E5E4EE]"
+                    >
+                      Back to Messages
+                    </button>
+                  </div>
+                }
+              />
+            ) : (
+              <OrbitItView
+                currentUser={currentUser}
+                allUsers={allUsers}
+                followingIds={followingIds}
+                blockedUserIds={blockedUserIds}
+                conversations={conversations}
+                onOpenConversation={(conv) => {
+                  setPendingConversation(conv);
+                  setSelectedConversationId(conv.id);
+                  setView('messages');
+                }}
+                onBackHome={() => setView('messages')}
+              />
+            ))}
 
           {view === 'circles' && (
             <GravityCirclesView
               currentUser={currentUser}
               communities={communities}
+              joinedCommunityIds={joinedCommunityIds}
               selectedCommunityId={selectedCommunityId}
               onSelectCommunity={setSelectedCommunityId}
               bookmarkedPostIds={bookmarkedPostIds}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
               onOpenProfile={openProfile}
               onSearchTag={openExploreWithQuery}
-              onReportPost={(p) =>
+              onReportPost={(p) => {
+                if (isGuestActive) {
+                  setAuthPromptReason('report content');
+                  return;
+                }
                 setReportTarget({
                   type: 'post',
                   id: p.id,
                   label: `Post by @${p.authorUsername}`,
-                })
-              }
+                });
+              }}
             />
           )}
 
@@ -1051,29 +1305,67 @@ function OrbitShell() {
               onSelectConversation={setSelectedConversationId}
               onConversationOpened={(conv) => setPendingConversation(conv)}
               onRefreshConversations={refreshConversations}
+              followingIds={followingIds}
               blockedUserIds={blockedUserIds}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
               onOpenProfile={openProfile}
-              onReportUser={(targetUid, label) =>
-                setReportTarget({ type: 'user', id: targetUid, label })
-              }
+              onOpenExplore={() => setView('explore')}
+              onOpenCommunities={() => {
+                setSelectedCommunityId(null);
+                setView('circles');
+              }}
+              onReportUser={(targetUid, label) => {
+                if (isGuestActive) {
+                  setAuthPromptReason('report a user');
+                  return;
+                }
+                setReportTarget({ type: 'user', id: targetUid, label });
+              }}
             />
           )}
 
-          {view === 'gaming' && (
-            <GamingHubView
-              currentUser={currentUser}
-              allUsers={allUsers}
-              followingIds={followingIds}
-              blockedUserIds={blockedUserIds}
-              onReportUser={(targetUid, label) =>
-                setReportTarget({ type: 'user', id: targetUid, label })
-              }
-            />
-          )}
+          {view === 'gaming' &&
+            (isGuestActive ? (
+              <EmptyState
+                title="IMPOSTERVERSE requires an account"
+                description="Sign in or create an ORBIT account to create or join live multiplayer IMPOSTERVERSE matches."
+                action={
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGoToSignIn}
+                      className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-colors"
+                    >
+                      Sign in / Create Account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('messages')}
+                      className="px-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-sm font-medium text-[#E5E4EE]"
+                    >
+                      Back to Messages
+                    </button>
+                  </div>
+                }
+              />
+            ) : (
+              <GamingHubView
+                currentUser={currentUser}
+                allUsers={allUsers}
+                followingIds={followingIds}
+                blockedUserIds={blockedUserIds}
+                onReportUser={(targetUid, label) =>
+                  setReportTarget({ type: 'user', id: targetUid, label })
+                }
+              />
+            ))}
 
           {view === 'notifications' && (
             <NotificationsView
               notifications={notifications}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
               onOpenProfile={openProfile}
               onOpenCommunity={openCommunity}
               onOpenConversation={openConversation}
@@ -1092,21 +1384,32 @@ function OrbitShell() {
               bookmarkedPostIds={bookmarkedPostIds}
               blockedUserIds={blockedUserIds}
               mutedUserIds={mutedUserIds}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
               onEditProfile={() => setEditingProfile(true)}
+              onOpenSettings={() => setView('settings')}
               onOpenProfile={openProfile}
               onOpenCommunity={openCommunity}
               onOpenConversation={openConversation}
               onExploreTopic={openExploreWithQuery}
-              onReportPost={(p) =>
+              onReportPost={(p) => {
+                if (isGuestActive) {
+                  setAuthPromptReason('report content');
+                  return;
+                }
                 setReportTarget({
                   type: 'post',
                   id: p.id,
                   label: `Post by @${p.authorUsername}`,
-                })
-              }
-              onReportUser={(targetUid, label) =>
-                setReportTarget({ type: 'user', id: targetUid, label })
-              }
+                });
+              }}
+              onReportUser={(targetUid, label) => {
+                if (isGuestActive) {
+                  setAuthPromptReason('report a user');
+                  return;
+                }
+                setReportTarget({ type: 'user', id: targetUid, label });
+              }}
             />
           )}
 
@@ -1118,18 +1421,14 @@ function OrbitShell() {
               allUsers={allUsers}
               blockedUserIds={blockedUserIds}
               mutedUserIds={mutedUserIds}
-              isGuest={isGuestMode}
-              onExitGuest={() => {
-                localStorage.removeItem('orbit_guest_mode');
-                setIsGuestMode(false);
-                void signOut(auth);
-              }}
+              isGuest={isGuestActive}
+              onExitGuest={handleGoToSignIn}
             />
           )}
         </main>
 
         {/* Right Discovery Sidebar (Desktop) */}
-        {view !== 'messages' && view !== 'orbit-it' && view !== 'gaming' && (
+        {view !== 'messages' && view !== 'orbit-it' && view !== 'gaming' && view !== 'live' && (
           <aside className="hidden lg:block lg:col-span-3 space-y-5 sticky top-6">
             {/* Global Search Box */}
             <form
@@ -1139,35 +1438,35 @@ function OrbitShell() {
               }}
               className="relative"
             >
-              <Search className="w-4 h-4 text-[#6E6265] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#7D7B8E] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={headerSearch}
                 onChange={(e) => setHeaderSearch(e.target.value)}
                 placeholder="Search ORBIT..."
-                className="w-full pl-9 pr-4 py-2.5 rounded-2xl border border-[#EDE1E3] bg-white text-sm text-[#1B1718] placeholder:text-[#6E6265]/70 shadow-[0_2px_12px_-4px_rgba(38,22,26,0.04)] focus:border-[#D85465] focus:outline-none"
+                className="w-full pl-9 pr-4 py-2.5 rounded-2xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:border-[#F43F8E] focus:outline-none"
               />
             </form>
 
             {/* Suggested Connections (Real registered users only) */}
-            <div className="bg-white border border-[#EDE1E3] rounded-2xl p-4 sm:p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+            <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
               <div className="flex items-center justify-between mb-3.5">
-                <h2 className="font-display text-sm font-bold text-[#1B1718]">People on ORBIT</h2>
+                <h2 className="font-display text-sm font-bold text-[#F8F8FA]">People on ORBIT</h2>
                 <button
                   type="button"
                   onClick={() => setView('explore')}
-                  className="text-xs font-medium text-[#C44556] hover:underline"
+                  className="text-xs font-medium text-[#FF7EB6] hover:underline"
                 >
                   See all
                 </button>
               </div>
               {usersLoading && allUsers.length === 0 ? (
-                <p className="text-xs text-[#6E6265]">Loading registered users...</p>
+                <p className="text-xs text-[#9A98A8]">Loading registered users...</p>
               ) : usersError && allUsers.length === 0 ? (
-                <p className="text-xs text-red-600">{usersError}</p>
+                <p className="text-xs text-red-400">{usersError}</p>
               ) : suggestedUsers.length === 0 ? (
-                <p className="text-xs text-[#6E6265] leading-relaxed">
-                  No new user suggestions right now. Invite friends or explore Gravity Circles.
+                <p className="text-xs text-[#9A98A8] leading-relaxed">
+                  No new user suggestions right now. Invite friends or explore Communities.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -1180,16 +1479,22 @@ function OrbitShell() {
                       >
                         <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="sm" orbitRing={false} />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#1B1718] truncate hover:text-[#C44556]">
+                          <p className="text-xs font-semibold text-[#F8F8FA] truncate hover:text-[#FF7EB6]">
                             {u.displayName}
                           </p>
-                          <p className="text-[11px] text-[#6E6265] truncate">@{u.username}</p>
+                          <p className="text-[11px] text-[#9A98A8] truncate">@{u.username}</p>
                         </div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => void followUser(currentUser, u.uid)}
-                        className="px-2.5 py-1.5 rounded-xl bg-[#FCEAEA] hover:bg-[#D85465] text-[#C24253] hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors shrink-0"
+                        onClick={() => {
+                          if (isGuestActive) {
+                            setAuthPromptReason('follow people');
+                            return;
+                          }
+                          void followUser(currentUser, u.uid);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#F43F8E]/15 hover:bg-[#F43F8E] text-[#FF7EB6] hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors shrink-0"
                       >
                         <UserPlus className="w-3 h-3" />
                         Follow
@@ -1201,10 +1506,10 @@ function OrbitShell() {
             </div>
 
             {/* Trending Topics (Computed strictly from real posts) */}
-            <div className="bg-white border border-[#EDE1E3] rounded-2xl p-4 sm:p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
-              <h2 className="font-display text-sm font-bold text-[#1B1718] mb-3">Trending topics</h2>
+            <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
+              <h2 className="font-display text-sm font-bold text-[#F8F8FA] mb-3">Trending topics</h2>
               {trendingTopics.length === 0 ? (
-                <p className="text-xs text-[#6E6265] leading-relaxed">
+                <p className="text-xs text-[#9A98A8] leading-relaxed">
                   Topics will appear here as people publish posts with #hashtags.
                 </p>
               ) : (
@@ -1214,10 +1519,10 @@ function OrbitShell() {
                       key={tag}
                       type="button"
                       onClick={() => openExploreWithQuery(`#${tag}`)}
-                      className="w-full flex items-center justify-between text-left hover:bg-[#FDF5F6] px-2.5 py-1.5 rounded-xl transition-colors"
+                      className="w-full flex items-center justify-between text-left hover:bg-[#1B1B26] px-2.5 py-1.5 rounded-xl transition-colors"
                     >
-                      <span className="text-xs font-medium text-[#C44556]">#{tag}</span>
-                      <span className="text-[11px] text-[#6E6265] tabular-nums">
+                      <span className="text-xs font-medium text-[#FF7EB6]">#{tag}</span>
+                      <span className="text-[11px] text-[#9A98A8] tabular-nums">
                         {count} {count === 1 ? 'post' : 'posts'}
                       </span>
                     </button>
@@ -1226,24 +1531,24 @@ function OrbitShell() {
               )}
             </div>
 
-            {/* Recommended Gravity Circles (Real communities only) */}
-            <div className="bg-white border border-[#EDE1E3] rounded-2xl p-4 sm:p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+            {/* Recommended Communities */}
+            <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display text-sm font-bold text-[#1B1718]">Gravity Circles</h2>
+                <h2 className="font-display text-sm font-bold text-[#F8F8FA]">Communities</h2>
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedCommunityId(null);
                     setView('circles');
                   }}
-                  className="text-xs font-medium text-[#C44556] hover:underline"
+                  className="text-xs font-medium text-[#FF7EB6] hover:underline"
                 >
                   Browse
                 </button>
               </div>
               {communities.length === 0 ? (
-                <p className="text-xs text-[#6E6265] leading-relaxed">
-                  No Gravity Circles created yet. Start the first community!
+                <p className="text-xs text-[#9A98A8] leading-relaxed">
+                  No communities created yet. Start the first public space!
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1252,11 +1557,11 @@ function OrbitShell() {
                       key={circle.id}
                       type="button"
                       onClick={() => openCommunity(circle.id)}
-                      className="w-full flex items-center justify-between gap-2 text-left hover:bg-[#FDF5F6] p-2 rounded-xl transition-colors"
+                      className="w-full flex items-center justify-between gap-2 text-left hover:bg-[#1B1B26] p-2 rounded-xl transition-colors"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#1B1718] truncate">{circle.name}</p>
-                        <p className="text-[11px] text-[#6E6265] truncate tabular-nums">
+                        <p className="text-xs font-semibold text-[#F8F8FA] truncate">{circle.name}</p>
+                        <p className="text-[11px] text-[#9A98A8] truncate tabular-nums">
                           {circle.membersCount} {circle.membersCount === 1 ? 'member' : 'members'} · {circle.category}
                         </p>
                       </div>
@@ -1269,56 +1574,41 @@ function OrbitShell() {
         )}
       </div>
 
-      {/* Mobile 5-Item Bottom Navigation (Explore | ORBIT IT | Circles) */}
+      {/* Mobile 6-Option Bottom Navigation: Messages | Discover | Communities | Live | Gaming | Profile */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-[#FFFDFB]/95 backdrop-blur-md border-t border-[#EDE1E3] grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 pb-safe bg-[#0D0D14]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-6 items-center px-1"
       >
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
-          const active = view === item.id;
-          if (item.id === 'orbit-it') {
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setView('orbit-it')}
-                aria-label="Open ORBIT IT camera"
-                className={`relative flex flex-col items-center justify-center h-full -mt-3 gap-0.5 ${
-                  active ? 'text-[#C24253]' : 'text-[#D85465]'
-                }`}
-              >
-                <div
-                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm border transition-transform active:scale-95 ${
-                    active
-                      ? 'bg-[#FCEAEA] border-[#D85465]'
-                      : 'bg-white border-[#EDE1E3]'
-                  }`}
-                >
-                  <OrbitItCameraLogo size={38} animated />
-                </div>
-                <span className="text-[9px] font-display font-bold tracking-tight">
-                  ORBIT IT
-                </span>
-              </button>
-            );
-          }
+          const active =
+            view === item.id &&
+            (item.id !== 'profile' || selectedProfileUid === currentUser.uid || !selectedProfileUid);
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => {
                 if (item.id === 'circles') setSelectedCommunityId(null);
+                if (item.id === 'profile') setSelectedProfileUid(currentUser.uid);
                 setView(item.id);
               }}
-              className={`relative flex flex-col items-center justify-center h-full gap-1 ${
-                active ? 'text-[#C24253]' : 'text-[#6E6265]'
+              className={`relative flex flex-col items-center justify-center min-h-[48px] h-full gap-0.5 transition-colors ${
+                active ? 'text-[#FF6AA8]' : 'text-[#8C8A9B] hover:text-white'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium">{item.label}</span>
+              <div
+                className={`px-2.5 py-1 rounded-full transition-colors ${
+                  active ? 'bg-[#F43F8E]/15' : ''
+                }`}
+              >
+                <Icon className="w-[18px] h-[18px]" />
+              </div>
+              <span className={`text-[10px] tracking-tight whitespace-nowrap ${active ? 'font-semibold' : 'font-medium'}`}>
+                {item.label}
+              </span>
               {typeof item.badge === 'number' && item.badge > 0 && (
-                <span className="absolute top-2 right-4 px-1 rounded-full bg-[#D85465] text-white text-[9px] font-bold tabular-nums">
+                <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#F43F8E] text-white text-[9px] font-bold tabular-nums inline-flex items-center justify-center">
                   {item.badge}
                 </span>
               )}
@@ -1329,7 +1619,7 @@ function OrbitShell() {
 
       {/* Modals */}
       <CreatePostModal
-        open={createPostOpen}
+        open={createPostOpen && !isGuestActive}
         currentUser={currentUser}
         onClose={() => setCreatePostOpen(false)}
       />
@@ -1339,6 +1629,47 @@ function OrbitShell() {
         target={reportTarget}
         onClose={() => setReportTarget(null)}
       />
+
+      {authPromptReason && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#13131A] border border-white/[0.08] rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#F8F8FA]">
+                  Account required
+                </h2>
+                <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+                  You are currently browsing ORBIT as a guest. Sign in or create an account to {authPromptReason}. Your registered data stays separate from guest browsing.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setAuthPromptReason(null)}
+                className="p-1.5 rounded-xl text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleGoToSignIn}
+                className="w-full py-2.5 px-4 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-colors"
+              >
+                Sign in / Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthPromptReason(null)}
+                className="w-full py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#C6C4D2] transition-colors"
+              >
+                Continue browsing as Guest
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

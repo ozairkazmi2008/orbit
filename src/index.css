@@ -1,16 +1,18 @@
 @import "tailwindcss";
 
 :root {
-  --orbit-bg: #FFFDFB;
-  --orbit-surface: #FFFFFF;
-  --orbit-bg-secondary: #FDF5F6;
-  --orbit-text: #1B1718;
-  --orbit-text-secondary: #6E6265;
-  --orbit-brand: #D85465;
-  --orbit-brand-hover: #C24253;
-  --orbit-accent-light: #FCEAEA;
-  --orbit-peach: #FFE5D6;
-  --orbit-border: #EDE1E3;
+  --orbit-bg: #09090D;
+  --orbit-surface: #13131A;
+  --orbit-surface-elevated: #1A1A24;
+  --orbit-bg-secondary: #15151E;
+  --orbit-text: #F8F8FA;
+  --orbit-text-secondary: #9A98A8;
+  --orbit-brand: #F43F8E;
+  --orbit-brand-hover: #E02878;
+  --orbit-brand-soft: #FF6AA8;
+  --orbit-accent-light: rgba(244, 63, 142, 0.16);
+  --orbit-peach: #FF8FB8;
+  --orbit-border: rgba(255, 255, 255, 0.085);
 }
 
 @layer base {
@@ -18,6 +20,12 @@
     font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     color: var(--orbit-text);
     background-color: var(--orbit-bg);
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--orbit-bg);
+    color: var(--orbit-text);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -49,6 +57,20 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.orbit-gradient-btn {
+  background: linear-gradient(135deg, #FF559F 0%, #EC2678 100%);
+  box-shadow: 0 8px 24px -6px rgba(244, 63, 142, 0.55);
+}
+
+.orbit-gradient-btn:hover {
+  background: linear-gradient(135deg, #FF66AA 0%, #F43F8E 100%);
+}
+
+.orbit-card {
+  background-color: var(--orbit-surface);
+  border: 1px solid var(--orbit-border);
 }
 
 @keyframes orbit-ring-spin {
@@ -100,6 +122,28 @@
   }
 }
 
+@keyframes orbit-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes orbit-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .orbit-ring-spin {
   transform-box: fill-box;
   transform-origin: center;
@@ -124,9 +168,23 @@
   animation: orbit-sheet-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.orbit-fade-up {
+  animation: orbit-fade-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.orbit-bubble-in {
+  animation: orbit-bubble-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
 }
+
+

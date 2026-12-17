@@ -33,17 +33,23 @@ import {
   normalizeUsername,
   ORBIT_DOMAIN,
 } from '../lib/validation';
-import { OrbitLogoMark } from './OrbitBrand';
+import { OrbitLogoMark, OrbitWordmark } from './OrbitBrand';
 
 interface AuthScreenProps {
   unverifiedUser: FirebaseUser | null;
   onVerifiedRefresh: () => Promise<boolean>;
   onContinueAsGuest?: () => void;
+  guestNotice?: string;
 }
 
 type AuthMode = 'signin' | 'register' | 'reset';
 
-export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGuest }: AuthScreenProps) {
+export function AuthScreen({
+  unverifiedUser,
+  onVerifiedRefresh,
+  onContinueAsGuest,
+  guestNotice = '',
+}: AuthScreenProps) {
   const [mode, setMode] = React.useState<AuthMode>('signin');
   const [fullName, setFullName] = React.useState('');
   const [username, setUsername] = React.useState('');
@@ -138,10 +144,13 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
     setShowProviderSetupTip(false);
     setLoading(true);
     try {
-      await signInAnonymously(auth).catch(() => {});
+      // Only attach optional anonymous auth if no registered user is active
+      if (!auth.currentUser) {
+        await signInAnonymously(auth).catch(() => {});
+      }
       trackEvent('login', { method: 'guest' });
     } catch {
-      // ignore
+      // Guests remain able to browse public content even if anonymous auth is disabled
     } finally {
       setLoading(false);
       if (onContinueAsGuest) {
@@ -347,85 +356,90 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
   };
 
   return (
-    <div className="min-h-screen bg-[#FFFDFB] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#09090D] text-[#F8F8FA] flex flex-col lg:flex-row">
       {/* Left Brand & Editorial Showcase */}
-      <div className="lg:w-1/2 bg-[#FDF5F6] border-b lg:border-b-0 lg:border-r border-[#EDE1E3] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
-        <div>
+      <div className="lg:w-1/2 relative overflow-hidden bg-[#0E0E14] border-b lg:border-b-0 lg:border-r border-white/[0.08] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#F43F8E]/15 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-16 w-80 h-80 rounded-full bg-[#EC2678]/10 blur-3xl"
+        />
+        <div className="relative z-10">
           <div className="flex items-center justify-between gap-4">
-            <div className="inline-flex items-center gap-3">
-              <OrbitLogoMark size={34} />
-              <span className="font-display text-2xl font-bold tracking-tight text-[#1B1718]">ORBIT</span>
-            </div>
-            <span className="text-xs font-medium text-[#6E6265]">{ORBIT_DOMAIN}</span>
+            <OrbitWordmark size="lg" showSwoosh />
+            <span className="text-xs font-medium text-[#9A98A8]">{ORBIT_DOMAIN}</span>
           </div>
-          <p className="mt-8 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#1B1718] leading-[1.15] text-balance max-w-lg">
-            Your world. Your people. Your universe.
+          <p className="mt-8 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#F8F8FA] leading-[1.15] text-balance max-w-lg">
+            Connect. Chat. Belong.
           </p>
-          <p className="mt-4 text-base text-[#6E6265] max-w-md leading-relaxed">
-            Every person has their own Orbit. Connect with people you care about, join Gravity Circles built around shared interests, and share real moments without noise.
+          <p className="mt-4 text-base text-[#9A98A8] max-w-md leading-relaxed">
+            Your world, your people, your social universe. Start conversations, discover communities, go live, and play together without noise.
           </p>
         </div>
 
-        <div className="my-8 lg:my-10">
+        <div className="relative z-10 my-8 lg:my-10">
           {!heroImgFailed ? (
-            <div className="rounded-2xl overflow-hidden border border-[#EDE1E3] bg-white shadow-[0_4px_20px_-6px_rgba(38,22,26,0.08)]">
+            <div className="rounded-3xl overflow-hidden border border-white/[0.1] bg-[#16161F] shadow-[0_20px_50px_-16px_rgba(244,63,142,0.28)]">
               <img
                 src="/src/assets/images/orbit_welcome_hero_1796900557382.jpg"
-                alt="ORBIT concentric orbital connections illustration"
+                alt="ORBIT social universe illustration"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgFailed(true)}
                 className="w-full h-56 sm:h-72 object-cover"
               />
             </div>
           ) : (
-            <div className="h-56 rounded-2xl border border-[#EDE1E3] bg-white flex items-center justify-center">
+            <div className="h-56 rounded-3xl border border-white/[0.08] bg-[#13131A] flex items-center justify-center">
               <OrbitLogoMark size={64} />
             </div>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-[#EDE1E3]">
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-white/[0.08]">
           <div>
-            <p className="font-display text-sm font-semibold text-[#1B1718]">My Orbit</p>
-            <p className="mt-1 text-xs text-[#6E6265] leading-relaxed">
-              An interactive map centered on your real connections and interests.
+            <p className="font-display text-sm font-semibold text-[#F8F8FA]">Conversation First</p>
+            <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+              Instant direct messages, group rooms, voice notes, and expressive chats.
             </p>
           </div>
           <div>
-            <p className="font-display text-sm font-semibold text-[#1B1718]">Gravity Circles</p>
-            <p className="mt-1 text-xs text-[#6E6265] leading-relaxed">
-              Public and private communities anchored in genuine shared curiosity.
+            <p className="font-display text-sm font-semibold text-[#F8F8FA]">Live &amp; Communities</p>
+            <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+              Join topic-based spaces or host real-time audio and video hangouts.
             </p>
           </div>
           <div>
-            <p className="font-display text-sm font-semibold text-[#1B1718]">Zero Fabrications</p>
-            <p className="mt-1 text-xs text-[#6E6265] leading-relaxed">
-              Every post, follower, conversation, and circle belongs to a real person.
+            <p className="font-display text-sm font-semibold text-[#F8F8FA]">Real Connections</p>
+            <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+              Every profile, post, message, and room belongs to a real person.
             </p>
           </div>
         </div>
       </div>
 
       {/* Right Authentication Column */}
-      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12 bg-[#FFFDFB]">
+      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12 bg-[#09090D]">
         <div className="w-full max-w-md">
           {unverifiedUser ? (
-            <div className="bg-white border border-[#EDE1E3] rounded-2xl p-6 sm:p-8 shadow-[0_4px_20px_-6px_rgba(38,22,26,0.06)]">
-              <div className="w-12 h-12 rounded-full bg-[#FCEAEA] text-[#C44556] flex items-center justify-center mb-5">
+            <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-6 sm:p-8 shadow-2xl">
+              <div className="w-12 h-12 rounded-full bg-[#F43F8E]/15 text-[#FF7EB6] flex items-center justify-center mb-5">
                 <MailCheck className="w-6 h-6" />
               </div>
-              <h1 className="font-display text-2xl font-bold text-[#1B1718]">Verify your email</h1>
-              <p className="mt-2 text-sm text-[#6E6265] leading-relaxed">
-                We sent a verification link to <span className="font-medium text-[#1B1718]">{unverifiedUser.email}</span>. Verify your address to activate your ORBIT account and finish setting up your profile.
+              <h1 className="font-display text-2xl font-bold text-[#F8F8FA]">Verify your email</h1>
+              <p className="mt-2 text-sm text-[#9A98A8] leading-relaxed">
+                We sent a verification link to <span className="font-medium text-[#F8F8FA]">{unverifiedUser.email}</span>. Verify your address to activate your ORBIT account and finish setting up your profile.
               </p>
 
               {error && (
-                <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                <div className="mt-4 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-300">
                   {error}
                 </div>
               )}
               {infoMessage && (
-                <div className="mt-4 p-3 rounded-xl bg-[#FCEAEA] border border-[#D85465]/25 text-xs text-[#C24253]">
+                <div className="mt-4 p-3 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 text-xs text-[#FF7EB6]">
                   {infoMessage}
                 </div>
               )}
@@ -435,7 +449,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                   type="button"
                   disabled={loading}
                   onClick={handleCheckVerified}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  className="w-full py-2.5 px-4 rounded-xl orbit-gradient-btn text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                 >
                   {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                   I&apos;ve verified my email
@@ -444,23 +458,23 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                   type="button"
                   disabled={loading}
                   onClick={handleResendVerification}
-                  className="w-full py-2.5 px-4 rounded-xl border border-[#EDE1E3] bg-white hover:bg-[#FDF5F6] text-[#1B1718] text-sm font-medium transition-colors"
+                  className="w-full py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#F8F8FA] text-sm font-medium transition-colors"
                 >
                   Resend verification email
                 </button>
                 <button
                   type="button"
                   onClick={() => void signOut(auth)}
-                  className="w-full py-2 text-xs text-[#6E6265] hover:text-[#1B1718] transition-colors"
+                  className="w-full py-2 text-xs text-[#9A98A8] hover:text-white transition-colors"
                 >
                   Use a different account
                 </button>
               </div>
             </div>
           ) : (
-            <div className="bg-white border border-[#EDE1E3] rounded-2xl p-6 sm:p-8 shadow-[0_4px_20px_-6px_rgba(38,22,26,0.06)]">
+            <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-6 sm:p-8 shadow-2xl">
               {/* Mode switcher */}
-              <div className="flex items-center gap-1 p-1 bg-[#FDF5F6] border border-[#EDE1E3] rounded-xl mb-7">
+              <div className="flex items-center gap-1 p-1 bg-[#16161F] border border-white/[0.08] rounded-xl mb-7">
                 <button
                   type="button"
                   onClick={() => {
@@ -470,8 +484,8 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                   }}
                   className={`flex-1 py-2 px-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                     mode === 'signin'
-                      ? 'bg-white text-[#1B1718] shadow-2xs'
-                      : 'text-[#6E6265] hover:text-[#1B1718]'
+                      ? 'bg-[#222230] text-[#F8F8FA] shadow-2xs'
+                      : 'text-[#9A98A8] hover:text-white'
                   }`}
                 >
                   Sign in
@@ -485,60 +499,60 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                   }}
                   className={`flex-1 py-2 px-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                     mode === 'register'
-                      ? 'bg-white text-[#1B1718] shadow-2xs'
-                      : 'text-[#6E6265] hover:text-[#1B1718]'
+                      ? 'bg-[#222230] text-[#F8F8FA] shadow-2xs'
+                      : 'text-[#9A98A8] hover:text-white'
                   }`}
                 >
                   Create account
                 </button>
               </div>
 
-              <h1 className="font-display text-2xl font-bold text-[#1B1718]">
+              <h1 className="font-display text-2xl font-bold text-[#F8F8FA]">
                 {mode === 'signin'
                   ? 'Welcome back to ORBIT'
                   : mode === 'register'
                     ? 'Join ORBIT'
                     : 'Reset your password'}
               </h1>
-              <p className="mt-1.5 text-sm text-[#6E6265]">
+              <p className="mt-1.5 text-sm text-[#9A98A8]">
                 {mode === 'signin'
-                  ? 'Sign in to reach your connections and Gravity Circles.'
+                  ? 'Sign in to reach your messages, live rooms, and communities.'
                   : mode === 'register'
                     ? 'Create your account to start building your personal Orbit.'
                     : 'Enter your email to receive a password recovery link.'}
               </p>
 
               {error && (
-                <div className="mt-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed">
+                <div className="mt-4 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-300 leading-relaxed">
                   {error}
                 </div>
               )}
 
               {showProviderSetupTip && (
-                <div className="mt-3 p-4 rounded-xl bg-[#FCEAEA] border border-[#D85465]/25 text-xs text-[#1B1718] leading-relaxed space-y-2">
-                  <p className="font-semibold text-[#C24253]">How to enable Email/Password in Firebase Console</p>
-                  <ol className="list-decimal list-inside space-y-1 text-[#6E6265]">
+                <div className="mt-3 p-4 rounded-xl bg-[#F43F8E]/10 border border-[#F43F8E]/30 text-xs text-[#F8F8FA] leading-relaxed space-y-2">
+                  <p className="font-semibold text-[#FF7EB6]">How to enable Email/Password in Firebase Console</p>
+                  <ol className="list-decimal list-inside space-y-1 text-[#9A98A8]">
                     <li>
                       Open{' '}
                       <a
                         href="https://console.firebase.google.com/project/primal-vehicle-2g33w/authentication/providers"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-medium text-[#C44556] underline"
+                        className="font-medium text-[#FF7EB6] underline"
                       >
                         Firebase Authentication → Sign-in method
                       </a>{' '}
-                      for project <span className="font-medium text-[#1B1718]">primal-vehicle-2g33w</span>.
+                      for project <span className="font-medium text-[#F8F8FA]">primal-vehicle-2g33w</span>.
                     </li>
-                    <li>Click <span className="font-medium text-[#1B1718]">Add new provider</span> → <span className="font-medium text-[#1B1718]">Email/Password</span>.</li>
-                    <li>Toggle <span className="font-medium text-[#1B1718]">Enable</span> on and click <span className="font-medium text-[#1B1718]">Save</span>.</li>
+                    <li>Click <span className="font-medium text-[#F8F8FA]">Add new provider</span> → <span className="font-medium text-[#F8F8FA]">Email/Password</span>.</li>
+                    <li>Toggle <span className="font-medium text-[#F8F8FA]">Enable</span> on and click <span className="font-medium text-[#F8F8FA]">Save</span>.</li>
                   </ol>
-                  <p className="text-[#6E6265]">
+                  <p className="text-[#9A98A8]">
                     Or{' '}
                     <button
                       type="button"
                       onClick={handleGoogleSignIn}
-                      className="font-semibold text-[#C44556] underline"
+                      className="font-semibold text-[#FF7EB6] underline"
                     >
                       sign in with Google right now
                     </button>{' '}
@@ -548,15 +562,21 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
               )}
 
               {infoMessage && (
-                <div className="mt-4 p-3.5 rounded-xl bg-[#FCEAEA] border border-[#D85465]/25 text-xs text-[#C24253] leading-relaxed">
+                <div className="mt-4 p-3.5 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 text-xs text-[#FF7EB6] leading-relaxed">
                   {infoMessage}
+                </div>
+              )}
+
+              {guestNotice && !error && !infoMessage && (
+                <div className="mt-4 p-3.5 rounded-xl bg-[#16161F] border border-white/[0.08] text-xs text-[#C6C4D2] leading-relaxed">
+                  {guestNotice}
                 </div>
               )}
 
               {mode === 'signin' && (
                 <form onSubmit={handleSignIn} className="mt-6 space-y-4">
                   <div>
-                    <label htmlFor="signin-email" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="signin-email" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Email address
                     </label>
                     <input
@@ -567,12 +587,12 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                     />
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label htmlFor="signin-password" className="block text-xs font-medium text-[#1B1718]">
+                      <label htmlFor="signin-password" className="block text-xs font-medium text-[#C6C4D2]">
                         Password
                       </label>
                       <button
@@ -582,7 +602,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                           setError('');
                           setInfoMessage('');
                         }}
-                        className="text-xs font-medium text-[#C44556] hover:underline"
+                        className="text-xs font-medium text-[#FF7EB6] hover:underline"
                       >
                         Forgot password?
                       </button>
@@ -596,13 +616,13 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Enter your password"
-                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#6E6265] hover:text-[#1B1718]"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A98A8] hover:text-white"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -611,7 +631,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                    className="w-full py-2.5 px-4 rounded-xl orbit-gradient-btn text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                   >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                     Sign in
@@ -623,7 +643,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
               {mode === 'register' && (
                 <form onSubmit={handleRegister} className="mt-6 space-y-4">
                   <div>
-                    <label htmlFor="reg-name" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="reg-name" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Full name
                     </label>
                     <input
@@ -634,16 +654,16 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Your full name"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="reg-username" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="reg-username" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Unique username
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#6E6265]">@</span>
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#7D7B8E]">@</span>
                       <input
                         id="reg-username"
                         type="text"
@@ -652,21 +672,21 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                         value={username}
                         onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                         placeholder="your_handle"
-                        className="w-full pl-8 pr-9 py-2.5 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                        className="w-full pl-8 pr-9 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                       />
                       <div className="absolute right-3 top-1/2 -translate-y-1/2">
                         {usernameStatus === 'checking' && (
-                          <Loader2 className="w-4 h-4 text-[#6E6265] animate-spin" />
+                          <Loader2 className="w-4 h-4 text-[#9A98A8] animate-spin" />
                         )}
                         {usernameStatus === 'available' && (
-                          <Check className="w-4 h-4 text-emerald-600" aria-label="Username available" />
+                          <Check className="w-4 h-4 text-emerald-400" aria-label="Username available" />
                         )}
                         {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
-                          <X className="w-4 h-4 text-red-600" aria-label="Username unavailable" />
+                          <X className="w-4 h-4 text-red-400" aria-label="Username unavailable" />
                         )}
                       </div>
                     </div>
-                    <p className="mt-1 text-[11px] text-[#6E6265]">
+                    <p className="mt-1 text-[11px] text-[#9A98A8]">
                       {usernameStatus === 'taken'
                         ? 'This username is already taken.'
                         : usernameStatus === 'invalid'
@@ -678,7 +698,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                   </div>
 
                   <div>
-                    <label htmlFor="reg-email" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="reg-email" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Email address
                     </label>
                     <input
@@ -689,12 +709,12 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="reg-password" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="reg-password" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Password
                     </label>
                     <div className="relative">
@@ -706,13 +726,13 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Create a strong password"
-                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#6E6265] hover:text-[#1B1718]"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A98A8] hover:text-white"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -726,24 +746,24 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                               className={`flex-1 rounded-full ${
                                 passwordStrength.score >= step
                                   ? passwordStrength.score >= 4
-                                    ? 'bg-emerald-600'
+                                    ? 'bg-emerald-500'
                                     : passwordStrength.score >= 3
-                                      ? 'bg-[#D85465]'
+                                      ? 'bg-[#F43F8E]'
                                       : 'bg-amber-500'
-                                  : 'bg-[#EDE1E3]'
+                                  : 'bg-[#222230]'
                               }`}
                             />
                           ))}
                         </div>
-                        <p className="mt-1 text-[11px] text-[#6E6265]">
-                          Strength: <span className="font-medium text-[#1B1718]">{passwordStrength.label}</span> — 8+ chars, uppercase, lowercase, number
+                        <p className="mt-1 text-[11px] text-[#9A98A8]">
+                          Strength: <span className="font-medium text-[#F8F8FA]">{passwordStrength.label}</span> — 8+ chars, uppercase, lowercase, number
                         </p>
                       </div>
                     )}
                   </div>
 
                   <div>
-                    <label htmlFor="reg-confirm" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="reg-confirm" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Confirm password
                     </label>
                     <input
@@ -754,14 +774,14 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter your password"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/60 focus:bg-white focus:border-[#D85465] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                    className="w-full py-2.5 px-4 rounded-xl orbit-gradient-btn text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                   >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                     Create ORBIT account
@@ -773,7 +793,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
               {mode === 'reset' && (
                 <form onSubmit={handlePasswordReset} className="mt-6 space-y-4">
                   <div>
-                    <label htmlFor="reset-email" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                    <label htmlFor="reset-email" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                       Account email address
                     </label>
                     <input
@@ -783,13 +803,13 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium transition-colors disabled:opacity-60"
+                    className="w-full py-2.5 px-4 rounded-xl orbit-gradient-btn text-white text-sm font-semibold transition-all disabled:opacity-60"
                   >
                     {loading ? 'Sending...' : 'Send recovery link'}
                   </button>
@@ -800,7 +820,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                       setError('');
                       setInfoMessage('');
                     }}
-                    className="w-full py-2 text-xs font-medium text-[#6E6265] hover:text-[#1B1718]"
+                    className="w-full py-2 text-xs font-medium text-[#9A98A8] hover:text-white"
                   >
                     Back to Sign in
                   </button>
@@ -811,10 +831,10 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                 <>
                   <div className="relative my-6">
                     <div className="absolute inset-0 flex items-center">
-                      <div className="w-full border-t border-[#EDE1E3]" />
+                      <div className="w-full border-t border-white/[0.08]" />
                     </div>
                     <div className="relative flex justify-center text-xs">
-                      <span className="px-3 bg-white text-[#6E6265]">or continue with</span>
+                      <span className="px-3 bg-[#13131A] text-[#9A98A8]">or continue with</span>
                     </div>
                   </div>
 
@@ -822,7 +842,7 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                     type="button"
                     disabled={loading}
                     onClick={handleGoogleSignIn}
-                    className="w-full py-2.5 px-4 rounded-xl border border-[#EDE1E3] bg-white hover:bg-[#FDF5F6] text-[#1B1718] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+                    className="w-full py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#F8F8FA] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                       <path
@@ -848,9 +868,9 @@ export function AuthScreen({ unverifiedUser, onVerifiedRefresh, onContinueAsGues
                     type="button"
                     disabled={loading}
                     onClick={handleGuestSignIn}
-                    className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-[#EDE1E3] bg-white hover:bg-[#FDF5F6] text-[#1B1718] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+                    className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#F8F8FA] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
                   >
-                    <Compass className="w-4 h-4 text-[#C44556]" />
+                    <Compass className="w-4 h-4 text-[#FF7EB6]" />
                     Continue as Guest
                   </button>
                 </>

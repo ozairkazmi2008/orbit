@@ -8,16 +8,25 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowLeft,
+  BookOpen,
   Camera,
   Check,
-  Lock,
+  Code2,
+  Gamepad2,
+  GraduationCap,
+  HeartHandshake,
   Loader2,
+  Lock,
+  MessageCircle,
+  Music,
+  Palette,
   Plus,
   Search,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import {
   approveMemberRequest,
   createCommunity,
@@ -27,7 +36,7 @@ import {
   rejectMemberRequest,
 } from '../lib/orbitApi';
 import { uploadOrbitMedia } from '../lib/media';
-import { COMMUNITY_CATEGORIES, VALIDATION_LIMITS } from '../lib/validation';
+import { COMMUNITY_CATEGORIES, resolveMediaUrl, VALIDATION_LIMITS } from '../lib/validation';
 import type { Community, CommunityMember, Post, UserPublic } from '../types/orbit';
 import { EmptyState, OrbitAvatar } from './OrbitBrand';
 import { PostCard } from './PostCard';
@@ -36,29 +45,107 @@ import { PostComposer } from './PostComposer';
 interface GravityCirclesViewProps {
   currentUser: UserPublic;
   communities: Community[];
+  joinedCommunityIds?: Set<string>;
   selectedCommunityId: string | null;
   onSelectCommunity: (id: string | null) => void;
   bookmarkedPostIds: Set<string>;
+  isGuest?: boolean;
+  onRequireAuth?: (action: string) => void;
   onOpenProfile: (uid: string) => void;
   onReportPost: (post: Post) => void;
   onSearchTag: (tag: string) => void;
 }
 
+function getCategoryVisualStyle(category: string): {
+  gradient: string;
+  glow: string;
+  Icon: React.ComponentType<{ className?: string }>;
+} {
+  const lower = category.toLowerCase();
+  if (lower.includes('tech')) {
+    return {
+      gradient: 'from-[#1B1F3B] via-[#18162C] to-[#0E0E14]',
+      glow: 'bg-[#FF4D94]/25',
+      Icon: Code2,
+    };
+  }
+  if (lower.includes('gam')) {
+    return {
+      gradient: 'from-[#2A1635] via-[#1D132B] to-[#0E0E14]',
+      glow: 'bg-[#F43F8E]/30',
+      Icon: Gamepad2,
+    };
+  }
+  if (lower.includes('student')) {
+    return {
+      gradient: 'from-[#142334] via-[#151828] to-[#0E0E14]',
+      glow: 'bg-[#FF7EB6]/25',
+      Icon: GraduationCap,
+    };
+  }
+  if (lower.includes('music')) {
+    return {
+      gradient: 'from-[#341428] via-[#1E1222] to-[#0E0E14]',
+      glow: 'bg-[#EC2678]/30',
+      Icon: Music,
+    };
+  }
+  if (lower.includes('everyday') || lower.includes('conversation')) {
+    return {
+      gradient: 'from-[#2D1B22] via-[#1B151B] to-[#0E0E14]',
+      glow: 'bg-[#FF6AA8]/25',
+      Icon: MessageCircle,
+    };
+  }
+  if (lower.includes('life') || lower.includes('experience') || lower.includes('wellness')) {
+    return {
+      gradient: 'from-[#162922] via-[#131C1B] to-[#0E0E14]',
+      glow: 'bg-emerald-400/20',
+      Icon: HeartHandshake,
+    };
+  }
+  if (lower.includes('book') || lower.includes('writing')) {
+    return {
+      gradient: 'from-[#271F17] via-[#1A1618] to-[#0E0E14]',
+      glow: 'bg-amber-400/20',
+      Icon: BookOpen,
+    };
+  }
+  if (lower.includes('creative') || lower.includes('design')) {
+    return {
+      gradient: 'from-[#2F1528] via-[#1B1320] to-[#0E0E14]',
+      glow: 'bg-[#FF559F]/25',
+      Icon: Palette,
+    };
+  }
+  return {
+    gradient: 'from-[#251524] via-[#16141E] to-[#0E0E14]',
+    glow: 'bg-[#F43F8E]/25',
+    Icon: Sparkles,
+  };
+}
+
 export function GravityCirclesView({
   currentUser,
   communities,
+  joinedCommunityIds = new Set<string>(),
   selectedCommunityId,
   onSelectCommunity,
   bookmarkedPostIds,
+  isGuest = false,
+  onRequireAuth,
   onOpenProfile,
   onReportPost,
   onSearchTag,
 }: GravityCirclesViewProps) {
   const [searchTerm, setSearchTerm] = React.useState('');
+  const [showSearch, setShowSearch] = React.useState(false);
   const [categoryFilter, setCategoryFilter] = React.useState<string>('All');
+  const [membershipFilter, setMembershipFilter] = React.useState<'all' | 'joined'>('all');
+  const [joiningId, setJoiningId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
 
-  // Create circle form
+  // Create community form
   const [name, setName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [category, setCategory] = React.useState<string>(COMMUNITY_CATEGORIES[0]);
@@ -69,7 +156,7 @@ export function GravityCirclesView({
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState('');
 
-  // Selected circle live details
+  // Selected community live details
   const selectedCommunity = communities.find((c) => c.id === selectedCommunityId) || null;
   const [members, setMembers] = React.useState<CommunityMember[]>([]);
   const [memberUsers, setMemberUsers] = React.useState<Record<string, UserPublic>>({});
@@ -79,7 +166,6 @@ export function GravityCirclesView({
   React.useEffect(() => {
     if (!selectedCommunityId) return;
     setLoadingCircle(true);
-    const membersPath = `communities/${selectedCommunityId}/members`;
     const unsubMembers = onSnapshot(
       query(collection(db, 'communities', selectedCommunityId, 'members'), limit(100)),
       async (snap) => {
@@ -87,8 +173,12 @@ export function GravityCirclesView({
         setMembers(list);
         const userEntries = await Promise.all(
           list.map(async (m) => {
-            const u = await getUserPublic(m.userId);
-            return [m.userId, u] as const;
+            try {
+              const u = await getUserPublic(m.userId);
+              return [m.userId, u] as const;
+            } catch {
+              return [m.userId, null] as const;
+            }
           })
         );
         const map: Record<string, UserPublic> = {};
@@ -98,8 +188,10 @@ export function GravityCirclesView({
         setMemberUsers(map);
         setLoadingCircle(false);
       },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, membersPath);
+      () => {
+        setMembers([]);
+        setMemberUsers({});
+        setLoadingCircle(false);
       }
     );
 
@@ -119,7 +211,6 @@ export function GravityCirclesView({
         setCirclePosts(list);
       },
       () => {
-        // Community posts may be restricted until membership is active for private circles
         setCirclePosts([]);
       }
     );
@@ -137,7 +228,7 @@ export function GravityCirclesView({
     setError('');
     try {
       const res = await uploadOrbitMedia(file);
-      if (res.mediaType !== 'image') throw new Error('Please upload an image for the circle cover.');
+      if (res.mediaType !== 'image') throw new Error('Please upload an image for the community cover.');
       setCoverUrl(res.url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Cover upload failed.');
@@ -168,13 +259,14 @@ export function GravityCirclesView({
       setIsPrivate(false);
       onSelectCommunity(newId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create Gravity Circle.');
+      setError(err instanceof Error ? err.message : 'Could not create community.');
     } finally {
       setSaving(false);
     }
   };
 
   const filteredCommunities = communities.filter((c) => {
+    const matchesJoined = membershipFilter === 'all' || joinedCommunityIds.has(c.id);
     const matchesCat = categoryFilter === 'All' || c.category === categoryFilter;
     const term = searchTerm.trim().toLowerCase();
     const matchesSearch =
@@ -182,9 +274,33 @@ export function GravityCirclesView({
       c.name.toLowerCase().includes(term) ||
       c.description.toLowerCase().includes(term) ||
       c.category.toLowerCase().includes(term);
-    return matchesCat && matchesSearch;
+    return matchesJoined && matchesCat && matchesSearch;
   });
 
+  const handleQuickJoinToggle = async (e: React.MouseEvent, circle: Community) => {
+    e.stopPropagation();
+    if (isGuest) {
+      onRequireAuth?.('join a community');
+      return;
+    }
+    if (circle.ownerId === currentUser.uid) {
+      onSelectCommunity(circle.id);
+      return;
+    }
+    setJoiningId(circle.id);
+    try {
+      const isJoined = joinedCommunityIds.has(circle.id);
+      if (isJoined) {
+        await leaveCommunity(circle, currentUser.uid, true);
+      } else {
+        await joinOrRequestCommunity(circle, currentUser);
+      }
+    } finally {
+      setJoiningId(null);
+    }
+  };
+
+  // SELECTED COMMUNITY DISCUSSION VIEW
   if (selectedCommunity) {
     const myMembership = members.find((m) => m.userId === currentUser.uid) || null;
     const isOwner = selectedCommunity.ownerId === currentUser.uid;
@@ -192,46 +308,50 @@ export function GravityCirclesView({
     const isPending = myMembership?.status === 'pending';
     const activeMembers = members.filter((m) => m.status === 'active');
     const pendingRequests = members.filter((m) => m.status === 'pending');
+    const visual = getCategoryVisualStyle(selectedCommunity.category);
+    const CatIcon = visual.Icon;
 
     return (
-      <div className="space-y-6">
+      <div className="orbit-fade-up space-y-6">
         <button
           type="button"
           onClick={() => onSelectCommunity(null)}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6E6265] hover:text-[#1B1718]"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A98A8] hover:text-[#FF8FB8] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          All Gravity Circles
+          All Communities
         </button>
 
-        <div className="bg-white border border-[#EDE1E3] rounded-2xl overflow-hidden shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
-          <div className="h-44 bg-gradient-to-r from-[#FCEAEA] to-[#FFE5D6]/70 relative">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl overflow-hidden shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
+          <div className={`h-44 bg-gradient-to-br ${visual.gradient} relative`}>
             {selectedCommunity.coverUrl ? (
               <img
-                src={selectedCommunity.coverUrl}
+                src={resolveMediaUrl(selectedCommunity.coverUrl)}
                 alt={selectedCommunity.name}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <Users className="w-10 h-10 text-[#D85465]/45" />
+              <div className="w-full h-full flex items-center justify-center relative overflow-hidden">
+                <div className={`w-40 h-40 rounded-full blur-3xl ${visual.glow}`} />
+                <CatIcon className="w-12 h-12 text-[#FF8FB8]/75 relative z-10" />
               </div>
             )}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#13131A] via-transparent to-transparent" />
           </div>
 
           <div className="p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="font-display text-2xl font-bold text-[#1B1718]">
+                  <h1 className="font-display text-2xl font-bold text-white">
                     {selectedCommunity.name}
                   </h1>
                   {selectedCommunity.isPrivate && (
-                    <Lock className="w-4 h-4 text-[#6E6265]" aria-label="Private circle" />
+                    <Lock className="w-4 h-4 text-[#9A98A8]" aria-label="Private community" />
                   )}
                 </div>
-                <p className="mt-1 text-xs text-[#6E6265] tabular-nums">
+                <p className="mt-1 text-xs text-[#9A98A8] tabular-nums">
                   {selectedCommunity.category} · {selectedCommunity.membersCount}{' '}
                   {selectedCommunity.membersCount === 1 ? 'member' : 'members'} ·{' '}
                   {selectedCommunity.postsCount} {selectedCommunity.postsCount === 1 ? 'post' : 'posts'}
@@ -244,39 +364,45 @@ export function GravityCirclesView({
                     <button
                       type="button"
                       onClick={() => void leaveCommunity(selectedCommunity, currentUser.uid, true)}
-                      className="px-4 py-2 rounded-xl border border-[#EDE1E3] text-xs font-medium text-[#1B1718] hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition-colors"
+                      className="px-4 py-2 rounded-2xl border border-white/10 bg-[#1A1A24] text-xs font-semibold text-white hover:bg-red-500/15 hover:text-red-300 hover:border-red-500/30 transition-colors"
                     >
-                      Leave circle
+                      Leave community
                     </button>
                   ) : isPending ? (
                     <button
                       type="button"
                       onClick={() => void leaveCommunity(selectedCommunity, currentUser.uid, false)}
-                      className="px-4 py-2 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs font-medium text-[#6E6265]"
+                      className="px-4 py-2 rounded-2xl border border-white/10 bg-[#1A1A24] text-xs font-medium text-[#9A98A8]"
                     >
                       Request pending · Cancel
                     </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void joinOrRequestCommunity(selectedCommunity, currentUser)}
-                      className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium transition-colors"
+                      onClick={() => {
+                        if (isGuest) {
+                          onRequireAuth?.('join a community');
+                          return;
+                        }
+                        void joinOrRequestCommunity(selectedCommunity, currentUser);
+                      }}
+                      className="px-4 py-2 rounded-2xl orbit-gradient-btn text-white text-xs font-semibold transition-transform active:scale-95"
                     >
-                      {selectedCommunity.isPrivate ? 'Request to join' : 'Join circle'}
+                      {selectedCommunity.isPrivate ? 'Request to join' : 'Join'}
                     </button>
                   )}
                 </div>
               )}
             </div>
 
-            <p className="mt-4 text-sm text-[#1B1718] leading-relaxed">
+            <p className="mt-4 text-sm text-white/90 leading-relaxed">
               {selectedCommunity.description}
             </p>
 
             {selectedCommunity.rules && (
-              <div className="mt-5 pt-4 border-t border-[#EDE1E3]">
-                <h2 className="text-xs font-semibold text-[#1B1718] mb-1.5">Community guidelines</h2>
-                <p className="text-xs text-[#6E6265] whitespace-pre-wrap leading-relaxed">
+              <div className="mt-5 pt-4 border-t border-white/[0.08]">
+                <h2 className="text-xs font-semibold text-white mb-1.5">Community guidelines</h2>
+                <p className="text-xs text-[#9A98A8] whitespace-pre-wrap leading-relaxed">
                   {selectedCommunity.rules}
                 </p>
               </div>
@@ -286,8 +412,8 @@ export function GravityCirclesView({
 
         {/* Owner Membership Request Queue */}
         {isOwner && pendingRequests.length > 0 && (
-          <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
-            <h2 className="font-display text-sm font-bold text-[#1B1718] mb-3">
+          <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5">
+            <h2 className="font-display text-sm font-bold text-white mb-3">
               Pending membership requests ({pendingRequests.length})
             </h2>
             <div className="space-y-2.5">
@@ -296,15 +422,15 @@ export function GravityCirclesView({
                 return (
                   <div
                     key={req.userId}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[#FDF5F6]"
+                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#1A1A24]"
                   >
                     <div className="flex items-center gap-2.5">
                       <OrbitAvatar src={u?.avatarUrl} name={u?.displayName || ''} size="sm" orbitRing={false} />
                       <div>
-                        <p className="text-xs font-semibold text-[#1B1718]">
+                        <p className="text-xs font-semibold text-white">
                           {u?.displayName || 'Member'}
                         </p>
-                        <p className="text-[11px] text-[#6E6265]">@{u?.username || req.userId}</p>
+                        <p className="text-[11px] text-[#9A98A8]">@{u?.username || req.userId}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -313,7 +439,7 @@ export function GravityCirclesView({
                         onClick={() =>
                           void approveMemberRequest(selectedCommunity, currentUser, req.userId)
                         }
-                        className="px-3 py-1.5 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-xl orbit-gradient-btn text-white text-xs font-semibold inline-flex items-center gap-1"
                       >
                         <Check className="w-3.5 h-3.5" />
                         Approve
@@ -323,7 +449,7 @@ export function GravityCirclesView({
                         onClick={() =>
                           void rejectMemberRequest(selectedCommunity.id, req.userId)
                         }
-                        className="px-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-white text-xs font-medium text-[#6E6265] hover:bg-[#FDF5F6]"
+                        className="px-3 py-1.5 rounded-xl border border-white/10 bg-[#13131A] text-xs font-medium text-[#9A98A8] hover:text-white"
                       >
                         Decline
                       </button>
@@ -338,21 +464,22 @@ export function GravityCirclesView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Feed Column */}
           <div className="lg:col-span-8 space-y-5">
-            {isActiveMember ? (
+            {isActiveMember && !isGuest ? (
               <PostComposer currentUser={currentUser} community={selectedCommunity} />
             ) : (
-              <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 text-sm text-[#6E6265] shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+              <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5 text-sm text-[#9A98A8]">
                 {selectedCommunity.isPrivate
-                  ? 'Join this private Gravity Circle to view and publish discussions.'
-                  : 'Join this Gravity Circle to publish posts and join the discussion.'}
+                  ? 'Join this private community to view and publish discussions.'
+                  : isGuest
+                    ? 'Sign in to join this community and participate in discussions.'
+                    : 'Join this community to publish thoughts and talk with members.'}
               </div>
             )}
 
             {selectedCommunity.isPrivate && !isActiveMember ? null : circlePosts.length === 0 ? (
               <EmptyState
                 title="No discussions yet"
-                description="Be the first member to share an update in this Gravity Circle."
-                illustration="circles"
+                description="Be the first member to start a conversation in this community."
               />
             ) : (
               circlePosts.map((post) => (
@@ -361,6 +488,8 @@ export function GravityCirclesView({
                   post={post}
                   currentUser={currentUser}
                   isBookmarked={bookmarkedPostIds.has(post.id)}
+                  isGuest={isGuest}
+                  onRequireAuth={onRequireAuth}
                   onOpenProfile={onOpenProfile}
                   onOpenCommunity={(cid) => onSelectCommunity(cid)}
                   onSearchTag={onSearchTag}
@@ -371,14 +500,14 @@ export function GravityCirclesView({
           </div>
 
           {/* Members Column */}
-          <div className="lg:col-span-4 bg-white border border-[#EDE1E3] rounded-2xl p-5 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
-            <h2 className="font-display text-sm font-bold text-[#1B1718] mb-3">
+          <div className="lg:col-span-4 bg-[#13131A] border border-white/[0.08] rounded-3xl p-5">
+            <h2 className="font-display text-sm font-bold text-white mb-3">
               Members ({activeMembers.length})
             </h2>
             {loadingCircle ? (
-              <p className="text-xs text-[#6E6265]">Loading members...</p>
+              <p className="text-xs text-[#9A98A8]">Loading members...</p>
             ) : (
-              <div className="space-y-2.5 max-h-96 overflow-y-auto">
+              <div className="space-y-2 max-h-96 overflow-y-auto">
                 {activeMembers.map((m) => {
                   const u = memberUsers[m.userId];
                   return (
@@ -386,21 +515,21 @@ export function GravityCirclesView({
                       key={m.userId}
                       type="button"
                       onClick={() => onOpenProfile(m.userId)}
-                      className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#FDF5F6] text-left transition-colors"
+                      className="w-full flex items-center justify-between gap-2.5 p-2 rounded-2xl hover:bg-white/[0.04] text-left transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <OrbitAvatar src={u?.avatarUrl} name={u?.displayName || ''} size="xs" orbitRing={false} />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#1B1718] truncate">
+                          <p className="text-xs font-semibold text-white truncate">
                             {u?.displayName || 'Member'}
                           </p>
-                          <p className="text-[11px] text-[#6E6265] truncate">
+                          <p className="text-[11px] text-[#9A98A8] truncate">
                             @{u?.username || m.userId}
                           </p>
                         </div>
                       </div>
                       {m.role === 'owner' && (
-                        <span className="text-[11px] font-medium text-[#C44556] shrink-0">Owner</span>
+                        <span className="text-[11px] font-semibold text-[#FF8FB8] shrink-0">Owner</span>
                       )}
                     </button>
                   );
@@ -413,147 +542,272 @@ export function GravityCirclesView({
     );
   }
 
+  // COMMUNITIES GRID VIEW (Matching Screen 3!)
   return (
-    <div className="space-y-6">
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl p-5 sm:p-6 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="orbit-fade-up space-y-5">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5 sm:p-6 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)] space-y-4">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 className="font-display text-xl font-bold text-[#1B1718]">Gravity Circles</h1>
-            <p className="text-xs text-[#6E6265] mt-0.5">
-              Interest-driven communities built around real shared passions.
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-white">
+              Communities
+            </h1>
+            <p className="text-xs text-[#9A98A8] mt-0.5">
+              Join communities, share thoughts
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            Create Gravity Circle
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSearch((s) => !s)}
+              aria-label="Search communities"
+              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+                showSearch
+                  ? 'border-[#F43F8E] bg-[#F43F8E]/15 text-[#FF8FB8]'
+                  : 'border-white/[0.08] bg-[#1A1A24] text-[#9A98A8] hover:text-white'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest) {
+                  onRequireAuth?.('create a community');
+                  return;
+                }
+                setCreating(true);
+              }}
+              className="min-h-[40px] px-4 py-2 rounded-full orbit-gradient-btn text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-transform active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              New
+            </button>
+          </div>
         </div>
 
-        <div className="mt-5 flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#6E6265] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search communities by name or topic..."
-              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
-            />
-          </div>
-          <select
-            aria-label="Filter by category"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-3.5 py-2 rounded-xl border border-[#EDE1E3] bg-white text-xs font-medium text-[#1B1718]"
-          >
-            <option value="All">All categories</option>
-            {COMMUNITY_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
+        {/* Category Pills Row (Matching Reference Screen 3) */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          {(['All', ...COMMUNITY_CATEGORIES] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(cat)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0 ${
+                categoryFilter === cat
+                  ? 'orbit-gradient-btn text-white'
+                  : 'bg-[#1B1B26] border border-white/[0.07] text-[#9A98A8] hover:text-white'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
         </div>
+
+        {showSearch && (
+          <div className="flex flex-col sm:flex-row gap-3 pt-1">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#FF6AA8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search communities by name or topic..."
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-white/[0.08] bg-[#0D0D13] text-sm text-white placeholder:text-[#9A98A8]/70 focus:border-[#F43F8E] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 p-1 bg-[#0D0D13] border border-white/[0.07] rounded-2xl shrink-0">
+              <button
+                type="button"
+                onClick={() => setMembershipFilter('all')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                  membershipFilter === 'all'
+                    ? 'bg-[#1E1E2B] text-white'
+                    : 'text-[#9A98A8] hover:text-white'
+                }`}
+              >
+                All ({communities.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isGuest) {
+                    onRequireAuth?.('view your joined communities');
+                    return;
+                  }
+                  setMembershipFilter('joined');
+                }}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                  membershipFilter === 'joined'
+                    ? 'bg-[#1E1E2B] text-[#FF8FB8]'
+                    : 'text-[#9A98A8] hover:text-white'
+                }`}
+              >
+                Joined ({joinedCommunityIds.size})
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {filteredCommunities.length === 0 ? (
         <EmptyState
-          title="Find your Gravity Circle."
-          description="No Gravity Circles match yet. Start the first community around a topic you love."
-          illustration="circles"
+          title={membershipFilter === 'joined' ? 'No joined communities yet' : 'No communities yet'}
+          description={
+            membershipFilter === 'joined'
+              ? 'Join any public community to start participating in discussions.'
+              : 'No communities match right now. Start the first space around Technology, Gaming, Students, Music, or Everyday Conversations.'
+          }
           action={
             <button
               type="button"
-              onClick={() => setCreating(true)}
-              className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center gap-1.5"
+              onClick={() => {
+                if (membershipFilter === 'joined') {
+                  setMembershipFilter('all');
+                  return;
+                }
+                if (isGuest) {
+                  onRequireAuth?.('create a community');
+                  return;
+                }
+                setCreating(true);
+              }}
+              className="px-5 py-2.5 rounded-2xl orbit-gradient-btn text-white text-sm font-semibold inline-flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
-              Create a Circle
+              {membershipFilter === 'joined' ? 'Browse All Communities' : 'Create Community'}
             </button>
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredCommunities.map((circle) => (
-            <button
-              key={circle.id}
-              type="button"
-              onClick={() => onSelectCommunity(circle.id)}
-              className="text-left bg-white border border-[#EDE1E3] hover:border-[#D85465]/40 rounded-2xl overflow-hidden shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)] transition-colors flex flex-col"
-            >
-              <div className="h-28 bg-gradient-to-r from-[#FCEAEA] to-[#FFE5D6]/60 w-full relative">
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-4">
+          {filteredCommunities.map((circle) => {
+            const isJoined = joinedCommunityIds.has(circle.id);
+            const isOwner = circle.ownerId === currentUser.uid;
+            const busy = joiningId === circle.id;
+            const visual = getCategoryVisualStyle(circle.category);
+            const CatIcon = visual.Icon;
+
+            return (
+              <div
+                key={circle.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelectCommunity(circle.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectCommunity(circle.id);
+                  }
+                }}
+                className="relative aspect-[4/4.4] rounded-3xl overflow-hidden bg-[#15151E] border border-white/[0.08] hover:border-[#F43F8E]/50 transition-all flex flex-col justify-between cursor-pointer group text-left shadow-[0_12px_32px_-16px_rgba(0,0,0,0.8)]"
+              >
+                {/* Cover Photo or Category Atmospheric Gradient */}
                 {circle.coverUrl ? (
                   <img
-                    src={circle.coverUrl}
+                    src={resolveMediaUrl(circle.coverUrl)}
                     alt={circle.name}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <Users className="w-7 h-7 text-[#D85465]/50" />
+                  <div
+                    className={`absolute inset-0 bg-gradient-to-br ${visual.gradient} flex items-center justify-center`}
+                  >
+                    <div className={`w-28 h-28 rounded-full blur-2xl ${visual.glow} -translate-y-4`} />
+                    <CatIcon className="w-12 h-12 text-white/80 relative z-10 -translate-y-5 group-hover:scale-110 transition-transform duration-300" />
                   </div>
                 )}
-              </div>
-              <div className="p-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-base font-bold text-[#1B1718] truncate">
+
+                {/* Bottom Scrim */}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#09090D] via-[#09090D]/45 to-transparent" />
+
+                {/* Top Category / Privacy Marker */}
+                <div className="relative z-10 p-3 flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-white/75 truncate">
+                    {circle.category}
+                  </span>
+                  {circle.isPrivate && <Lock className="w-3.5 h-3.5 text-white/80 shrink-0" />}
+                </div>
+
+                {/* Bottom Info + Join CTA (Matching Screen 3!) */}
+                <div className="relative z-10 p-3.5 sm:p-4 mt-auto flex items-end justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-white group-hover:text-[#FF8FB8] truncate transition-colors">
                       {circle.name}
                     </h2>
-                    {circle.isPrivate && <Lock className="w-3.5 h-3.5 text-[#6E6265] shrink-0" />}
+                    <p className="text-[11px] text-[#B8B6C6] mt-0.5 tabular-nums truncate">
+                      {circle.membersCount} {circle.membersCount === 1 ? 'member' : 'members'}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-[#6E6265] line-clamp-2 leading-relaxed">
-                    {circle.description}
-                  </p>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={(e) => void handleQuickJoinToggle(e, circle)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-all disabled:opacity-60 ${
+                      isOwner
+                        ? 'bg-white/15 text-white border border-white/15'
+                        : isJoined
+                          ? 'bg-white/15 text-[#FF8FB8] border border-[#F43F8E]/40 hover:bg-white/20'
+                          : 'orbit-gradient-btn text-white'
+                    }`}
+                  >
+                    {busy
+                      ? '...'
+                      : isOwner
+                        ? 'Owner'
+                        : isJoined
+                          ? 'Joined'
+                          : circle.isPrivate
+                            ? 'Request'
+                            : 'Join'}
+                  </button>
                 </div>
-                <p className="mt-3 pt-3 border-t border-[#EDE1E3] text-xs text-[#6E6265] tabular-nums">
-                  {circle.category} · {circle.membersCount}{' '}
-                  {circle.membersCount === 1 ? 'member' : 'members'} · {circle.postsCount}{' '}
-                  {circle.postsCount === 1 ? 'post' : 'posts'}
-                </p>
               </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {/* Create Community Modal */}
       {creating && (
-        <div className="fixed inset-0 z-50 bg-[#1B1718]/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EDE1E3] rounded-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto shadow-xl">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#14141D] border border-white/10 rounded-3xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-display text-lg font-bold text-[#1B1718]">Create Gravity Circle</h2>
+              <h2 className="font-display text-lg font-bold text-white">Create Community</h2>
               <button
                 type="button"
                 aria-label="Close"
                 onClick={() => setCreating(false)}
-                className="p-1.5 rounded-xl text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6]"
+                className="p-1.5 rounded-xl text-[#9A98A8] hover:text-white hover:bg-white/[0.06]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {error && (
-              <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+              <div className="mb-4 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-300">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleCreateCircle} className="space-y-4">
-              <div className="relative h-28 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] overflow-hidden">
+              <div className="relative h-28 rounded-2xl border border-white/10 bg-[#0D0D13] overflow-hidden">
                 {coverUrl ? (
-                  <img src={coverUrl} alt="Cover" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  <img
+                    src={resolveMediaUrl(coverUrl)}
+                    alt="Cover"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-xs text-[#6E6265]">
+                  <div className="w-full h-full flex items-center justify-center text-xs text-[#9A98A8]">
                     Optional cover image
                   </div>
                 )}
-                <label className="absolute right-3 bottom-3 px-3 py-1.5 rounded-xl bg-white border border-[#EDE1E3] text-xs font-medium text-[#1B1718] hover:bg-[#FDF5F6] inline-flex items-center gap-1.5 cursor-pointer">
+                <label className="absolute right-3 bottom-3 px-3 py-1.5 rounded-xl bg-[#1A1A24] border border-white/15 text-xs font-medium text-white hover:bg-[#242432] inline-flex items-center gap-1.5 cursor-pointer">
                   {uploadingCover ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
                   Upload cover
                   <input type="file" accept="image/*" className="hidden" onChange={handleCoverUpload} />
@@ -561,24 +815,24 @@ export function GravityCirclesView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#1B1718] mb-1.5">Circle name</label>
+                <label className="block text-xs font-medium text-white mb-1.5">Community name</label>
                 <input
                   type="text"
                   required
                   maxLength={VALIDATION_LIMITS.COMMUNITY_NAME_MAX}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Analog Photography"
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                  placeholder="e.g. Student Corner or Tech Talk"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 bg-[#0D0D13] text-sm text-white focus:border-[#F43F8E] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#1B1718] mb-1.5">Category</label>
+                <label className="block text-xs font-medium text-white mb-1.5">Category</label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#EDE1E3] text-sm text-[#1B1718] bg-white"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 text-sm text-white bg-[#0D0D13] focus:border-[#F43F8E] focus:outline-none"
                 >
                   {COMMUNITY_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -589,54 +843,54 @@ export function GravityCirclesView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#1B1718] mb-1.5">Description</label>
+                <label className="block text-xs font-medium text-white mb-1.5">Description</label>
                 <textarea
                   rows={3}
                   required
                   maxLength={VALIDATION_LIMITS.COMMUNITY_DESC_MAX}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="What is this Gravity Circle about?"
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none resize-none"
+                  placeholder="What is this community about?"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 bg-[#0D0D13] text-sm text-white focus:border-[#F43F8E] focus:outline-none resize-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#1B1718] mb-1.5">Rules (optional)</label>
+                <label className="block text-xs font-medium text-white mb-1.5">Guidelines (optional)</label>
                 <textarea
                   rows={2}
                   maxLength={VALIDATION_LIMITS.COMMUNITY_RULES_MAX}
                   value={rules}
                   onChange={(e) => setRules(e.target.value)}
                   placeholder="Community guidelines for members..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 bg-[#0D0D13] text-sm text-white focus:border-[#F43F8E] focus:outline-none resize-none"
                 />
               </div>
 
-              <label className="flex items-center gap-2.5 text-xs text-[#1B1718] cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-[#9A98A8] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isPrivate}
                   onChange={(e) => setIsPrivate(e.target.checked)}
-                  className="accent-[#D85465]"
+                  className="accent-[#F43F8E]"
                 />
-                Private circle (members require owner approval to join)
+                Private community (members require owner approval to join)
               </label>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#EDE1E3]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="px-4 py-2 rounded-xl border border-[#EDE1E3] text-xs font-medium text-[#6E6265] hover:bg-[#FDF5F6]"
+                  className="px-4 py-2 rounded-2xl border border-white/10 text-xs font-medium text-[#9A98A8] hover:text-white"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploadingCover}
-                  className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium disabled:opacity-60"
+                  className="px-5 py-2 rounded-2xl orbit-gradient-btn text-white text-xs font-semibold disabled:opacity-60"
                 >
-                  {saving ? 'Creating...' : 'Create circle'}
+                  {saving ? 'Creating...' : 'Create community'}
                 </button>
               </div>
             </form>

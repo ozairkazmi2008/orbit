@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Compass,
   Copy,
   Eye,
   FileText,
@@ -27,12 +28,14 @@ import {
   Image as ImageIcon,
   Info,
   Loader2,
+  MessageCircle,
   MessageSquarePlus,
   Mic,
   Paperclip,
   Pencil,
   Pin,
   PinOff,
+  Plus,
   RefreshCw,
   Reply,
   Search,
@@ -106,7 +109,7 @@ import {
   GroupInfoModal,
   MediaLightboxModal,
 } from './GroupChatModals';
-import { EmptyState, OrbitAvatar, OrbitItCameraLogo } from './OrbitBrand';
+import { EmptyState, OrbitAvatar, OrbitItCameraLogo, OrbitWordmark } from './OrbitBrand';
 import { SnapViewerModal } from './SnapViewerModal';
 import {
   OrbitGifCard,
@@ -126,11 +129,17 @@ interface MessagesViewProps {
   onSelectConversation: (id: string | null) => void;
   onConversationOpened?: (conv: Conversation) => void;
   onRefreshConversations?: () => Promise<void>;
+  followingIds?: Set<string>;
   blockedUserIds: Set<string>;
   onReportUser: (targetUid: string, label: string) => void;
   onOpenProfile: (uid: string) => void;
+  onOpenExplore?: () => void;
+  onOpenCommunities?: () => void;
+  isGuest?: boolean;
+  onRequireAuth?: (action: string) => void;
 }
 
+type InboxSection = 'messages' | 'requests';
 type InboxFilter = 'all' | 'direct' | 'group';
 type ComposerDrawer = 'none' | 'emoji' | 'sticker-gif' | 'attach';
 type StickerGifTab = 'stickers' | 'gifs';
@@ -184,12 +193,30 @@ export function MessagesView({
   onSelectConversation,
   onConversationOpened,
   onRefreshConversations,
+  followingIds = new Set<string>(),
   blockedUserIds,
   onReportUser,
   onOpenProfile,
+  onOpenExplore,
+  onOpenCommunities,
+  isGuest = false,
+  onRequireAuth,
 }: MessagesViewProps) {
   const [convSearch, setConvSearch] = React.useState('');
+  const [inboxSection, setInboxSection] = React.useState<InboxSection>('messages');
   const [inboxFilter, setInboxFilter] = React.useState<InboxFilter>('all');
+  const [inlineRemoteUsers, setInlineRemoteUsers] = React.useState<UserPublic[] | null>(null);
+  const [inlineSearchingUsers, setInlineSearchingUsers] = React.useState(false);
+  const [acceptedRequestIds, setAcceptedRequestIds] = React.useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(`orbit_accepted_requests_${currentUser.uid}`);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.filter((x) => typeof x === 'string')) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
   const [fetchedConv, setFetchedConv] = React.useState<Conversation | null>(null);
   const [convAccessError, setConvAccessError] = React.useState('');
   const [peerProfile, setPeerProfile] = React.useState<UserPublic | null>(null);
@@ -280,6 +307,7 @@ export function MessagesView({
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
   const msgRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const photoVideoInputRef = React.useRef<HTMLInputElement | null>(null);
   const docInputRef = React.useRef<HTMLInputElement | null>(null);
   const gifUploadInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -294,8 +322,8 @@ export function MessagesView({
       map.set(pendingConversation.id, pendingConversation);
     }
     return Array.from(map.values()).sort((a, b) => {
-      const ta = a.lastMessageAt ? a.lastMessageAt.toMillis() : 0;
-      const tb = b.lastMessageAt ? b.lastMessageAt.toMillis() : 0;
+      const ta = a.lastMessageAt?.toMillis() ?? a.updatedAt?.toMillis() ?? Date.now();
+      const tb = b.lastMessageAt?.toMillis() ?? b.updatedAt?.toMillis() ?? Date.now();
       return tb - ta;
     });
   }, [conversations, pendingConversation]);
@@ -360,7 +388,7 @@ export function MessagesView({
   // Resolve selected conversation directly from Firestore if not yet in inbox list
   React.useEffect(() => {
     setConvAccessError('');
-    if (!selectedConversationId) {
+    if (isGuest || !selectedConversationId) {
       setFetchedConv(null);
       return;
     }
@@ -395,11 +423,11 @@ export function MessagesView({
     return () => {
       active = false;
     };
-  }, [selectedConversationId, inboxConversations, currentUser.uid]);
+  }, [isGuest, selectedConversationId, inboxConversations, currentUser.uid]);
 
   // Fetch peer user profile for DM if not in cached allUsers
   React.useEffect(() => {
-    if (!otherId || cachedOtherUser) {
+    if (isGuest || !otherId || cachedOtherUser) {
       setPeerProfile(null);
       return;
     }
@@ -414,10 +442,11 @@ export function MessagesView({
     return () => {
       active = false;
     };
-  }, [otherId, cachedOtherUser]);
+  }, [isGuest, otherId, cachedOtherUser]);
 
   // Subscribe to presence for visible DM peers and active conversation participants
   const trackedPresenceUids = React.useMemo(() => {
+    if (isGuest) return [];
     const ids = new Set<string>();
     if (activeConv) {
       for (const pid of activeConv.participantIds) {
@@ -431,11 +460,11 @@ export function MessagesView({
       }
     }
     return Array.from(ids).slice(0, 25);
-  }, [activeConv, inboxConversations, currentUser.uid]);
+  }, [isGuest, activeConv, inboxConversations, currentUser.uid]);
 
   const trackedPresenceKey = trackedPresenceUids.join(',');
   React.useEffect(() => {
-    if (!trackedPresenceKey) return;
+    if (isGuest || !trackedPresenceKey) return;
     const uids = trackedPresenceKey.split(',').filter(Boolean);
     const unsubs = uids.map((targetUid) =>
       onSnapshot(
@@ -457,9 +486,9 @@ export function MessagesView({
   // Clear unread count whenever active conversation has unread messages for currentUser
   const currentUnreadForActive = activeConv?.unreadCounts?.[currentUser.uid] || 0;
   React.useEffect(() => {
-    if (!activeConv || currentUnreadForActive <= 0) return;
+    if (isGuest || !activeConv || currentUnreadForActive <= 0) return;
     void markConversationRead(activeConv, currentUser.uid);
-  }, [activeConv, currentUnreadForActive, currentUser.uid]);
+  }, [isGuest, activeConv, currentUnreadForActive, currentUser.uid]);
 
   // Real-time messages & typing listener for active conversation
   React.useEffect(() => {
@@ -474,7 +503,7 @@ export function MessagesView({
     setThreadSearchQuery('');
     setReactionPickerMsgId(null);
 
-    if (!activeConv) {
+    if (isGuest || !activeConv) {
       setMessages([]);
       setTypingUsers([]);
       setMessagesError('');
@@ -547,7 +576,7 @@ export function MessagesView({
         void setTypingStatus(activeId, currentUser, false);
       }
     };
-  }, [activeConv?.id, currentUser.uid, messagesRetryKey]);
+  }, [isGuest, activeConv?.id, currentUser.uid, messagesRetryKey]);
 
   React.useEffect(() => {
     if (!showThreadSearch) {
@@ -567,7 +596,7 @@ export function MessagesView({
 
   // Debounced real backend user search inside the "New" conversation picker
   React.useEffect(() => {
-    if (!showNewPicker) return;
+    if (isGuest || !showNewPicker) return;
     const trimmed = userSearch.trim();
     if (!trimmed) {
       setRemoteUsers(null);
@@ -594,7 +623,73 @@ export function MessagesView({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [showNewPicker, userSearch]);
+  }, [isGuest, showNewPicker, userSearch]);
+
+  // Inline people search from the main inbox search bar
+  React.useEffect(() => {
+    if (isGuest) return;
+    const trimmed = convSearch.trim();
+    if (!trimmed) {
+      setInlineRemoteUsers(null);
+      setInlineSearchingUsers(false);
+      return;
+    }
+    let active = true;
+    setInlineSearchingUsers(true);
+    const timer = window.setTimeout(() => {
+      void searchRegisteredUsers(trimmed)
+        .then((res) => {
+          if (!active) return;
+          setInlineRemoteUsers(res);
+          setInlineSearchingUsers(false);
+        })
+        .catch(() => {
+          if (!active) return;
+          setInlineSearchingUsers(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [isGuest, convSearch]);
+
+  const acceptMessageRequest = React.useCallback(
+    (convId: string) => {
+      setAcceptedRequestIds((prev) => {
+        if (prev.has(convId)) return prev;
+        const next = new Set(prev);
+        next.add(convId);
+        try {
+          localStorage.setItem(
+            `orbit_accepted_requests_${currentUser.uid}`,
+            JSON.stringify(Array.from(next))
+          );
+        } catch {
+          // Ignore storage quota issues
+        }
+        return next;
+      });
+    },
+    [currentUser.uid]
+  );
+
+  // Also reload accepted requests when user changes
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`orbit_accepted_requests_${currentUser.uid}`);
+      if (!raw) {
+        setAcceptedRequestIds(new Set());
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      setAcceptedRequestIds(
+        Array.isArray(parsed) ? new Set(parsed.filter((x) => typeof x === 'string')) : new Set()
+      );
+    } catch {
+      setAcceptedRequestIds(new Set());
+    }
+  }, [currentUser.uid]);
 
   // In-conversation search matches
   const searchMatches = React.useMemo(() => {
@@ -765,6 +860,7 @@ export function MessagesView({
         mediaDurationSec: attachmentToSend?.durationSec,
         replyTo: replyPayload,
       });
+      acceptMessageRequest(activeConv.id);
       setMessageText('');
       setReplyingTo(null);
       setPendingAttachment(null);
@@ -947,8 +1043,11 @@ export function MessagesView({
     setStartingChatUid(target.uid);
     try {
       const conv = await getOrCreateConversation(currentUser, target);
+      acceptMessageRequest(conv.id);
       setShowNewPicker(false);
       setUserSearch('');
+      setConvSearch('');
+      setInboxSection('messages');
       onConversationOpened?.(conv);
       onSelectConversation(conv.id);
     } catch (err) {
@@ -968,33 +1067,100 @@ export function MessagesView({
     }
   };
 
-  const visibleConversations = inboxConversations.filter((conv) => {
-    const isGroup = conv.type === 'group';
-    if (inboxFilter === 'direct' && isGroup) return false;
-    if (inboxFilter === 'group' && !isGroup) return false;
+  const isConversationRequest = React.useCallback(
+    (conv: Conversation) => {
+      if (conv.type === 'group') return false;
+      const peerId = conv.participantIds.find((id) => id !== currentUser.uid) || '';
+      if (!peerId || followingIds.has(peerId) || acceptedRequestIds.has(conv.id)) return false;
+      if (conv.createdBy === currentUser.uid) return false;
+      if (conv.lastSenderId && conv.lastSenderId !== currentUser.uid) {
+        return true;
+      }
+      return false;
+    },
+    [currentUser.uid, followingIds, acceptedRequestIds]
+  );
 
-    const term = convSearch.trim().toLowerCase();
-    if (isGroup) {
+  const primaryConversations = React.useMemo(
+    () =>
+      inboxConversations.filter((conv) => {
+        if (conv.type !== 'group') {
+          const peerId = conv.participantIds.find((id) => id !== currentUser.uid) || '';
+          if (blockedUserIds.has(peerId)) return false;
+        }
+        return !isConversationRequest(conv);
+      }),
+    [inboxConversations, currentUser.uid, blockedUserIds, isConversationRequest]
+  );
+
+  const requestConversations = React.useMemo(
+    () =>
+      inboxConversations.filter((conv) => {
+        if (conv.type === 'group') return false;
+        const peerId = conv.participantIds.find((id) => id !== currentUser.uid) || '';
+        if (blockedUserIds.has(peerId)) return false;
+        return isConversationRequest(conv);
+      }),
+    [inboxConversations, currentUser.uid, blockedUserIds, isConversationRequest]
+  );
+
+  const visibleConversations = React.useMemo(() => {
+    const baseList =
+      inboxSection === 'requests' ? requestConversations : primaryConversations;
+    return baseList.filter((conv) => {
+      const isGroup = conv.type === 'group';
+      if (inboxSection === 'messages') {
+        if (inboxFilter === 'direct' && isGroup) return false;
+        if (inboxFilter === 'group' && !isGroup) return false;
+      }
+
+      const term = convSearch.trim().toLowerCase().replace(/^@/, '');
+      if (isGroup) {
+        if (!term) return true;
+        return (
+          (conv.groupName || '').toLowerCase().includes(term) ||
+          conv.lastMessageText.toLowerCase().includes(term)
+        );
+      }
+
+      const peerId = conv.participantIds.find((id) => id !== currentUser.uid) || '';
+      const peer = allUsers.find((u) => u.uid === peerId);
+      const meta = conv.participantMeta?.[peerId];
+      const displayName = peer?.displayName || meta?.displayName || '';
+      const username = peer?.username || meta?.username || '';
       if (!term) return true;
       return (
-        (conv.groupName || '').toLowerCase().includes(term) ||
+        displayName.toLowerCase().includes(term) ||
+        username.toLowerCase().includes(term) ||
         conv.lastMessageText.toLowerCase().includes(term)
       );
-    }
+    });
+  }, [
+    inboxSection,
+    requestConversations,
+    primaryConversations,
+    inboxFilter,
+    convSearch,
+    currentUser.uid,
+    allUsers,
+  ]);
 
-    const peerId = conv.participantIds.find((id) => id !== currentUser.uid) || '';
-    if (blockedUserIds.has(peerId)) return false;
-    const peer = allUsers.find((u) => u.uid === peerId);
-    const meta = conv.participantMeta?.[peerId];
-    const displayName = peer?.displayName || meta?.displayName || '';
-    const username = peer?.username || meta?.username || '';
-    if (!term) return true;
-    return (
-      displayName.toLowerCase().includes(term) ||
-      username.toLowerCase().includes(term) ||
-      conv.lastMessageText.toLowerCase().includes(term)
-    );
-  });
+  const inlineMatchingPeople = React.useMemo(() => {
+    const term = convSearch.trim().toLowerCase().replace(/^@/, '');
+    if (!term) return [];
+    const combined =
+      inlineRemoteUsers !== null
+        ? deduplicateUsers([...inlineRemoteUsers, ...allUsers])
+        : deduplicateUsers(allUsers);
+    return combined
+      .filter(
+        (u) =>
+          u.uid !== currentUser.uid &&
+          !blockedUserIds.has(u.uid) &&
+          (u.displayName.toLowerCase().includes(term) || u.username.toLowerCase().includes(term))
+      )
+      .slice(0, 6);
+  }, [convSearch, inlineRemoteUsers, allUsers, currentUser.uid, blockedUserIds]);
 
   const pickerSourceUsers = React.useMemo(() => {
     const combined =
@@ -1033,6 +1199,15 @@ export function MessagesView({
   const hasSelectedThread = Boolean(selectedConversationId);
   const peerPresence = otherId ? presenceMap[otherId] : undefined;
   const peerOnline = isUserCurrentlyOnline(peerPresence);
+  const activeIsRequest = Boolean(activeConv && isConversationRequest(activeConv));
+  const totalUnreadMessages = React.useMemo(
+    () =>
+      primaryConversations.reduce(
+        (sum, c) => sum + (c.unreadCounts?.[currentUser.uid] || 0),
+        0
+      ),
+    [primaryConversations, currentUser.uid]
+  );
 
   const typingText = React.useMemo(() => {
     if (typingUsers.length === 0) return '';
@@ -1043,93 +1218,241 @@ export function MessagesView({
     return `${typingUsers[0].displayName} and ${typingUsers.length - 1} others are typing...`;
   }, [typingUsers]);
 
+  if (isGuest) {
+    return (
+      <div className="orbit-fade-up max-w-3xl mx-auto space-y-5">
+        <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-6 sm:p-10 shadow-[0_18px_45px_-18px_rgba(0,0,0,0.8)] text-center space-y-5">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-center text-[#FF6AA8]">
+            <MessageCircle className="w-7 h-7" />
+          </div>
+          <div className="space-y-2 max-w-md mx-auto">
+            <h1 className="font-display text-2xl font-bold text-white text-balance">
+              Conversations start here
+            </h1>
+            <p className="text-sm text-[#9A98A8] leading-relaxed">
+              Sign in or create an ORBIT account to send private messages, manage message requests, and chat with friends in real time.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            {onRequireAuth && (
+              <button
+                type="button"
+                onClick={() => onRequireAuth('send and receive private messages')}
+                className="px-6 py-3 rounded-2xl orbit-gradient-btn text-white text-sm font-semibold transition-all active:scale-[0.98]"
+              >
+                Sign in / Create Account
+              </button>
+            )}
+            {onOpenExplore && (
+              <button
+                type="button"
+                onClick={onOpenExplore}
+                className="px-5 py-3 rounded-2xl border border-white/[0.1] bg-[#1A1A24] hover:bg-[#222230] text-sm font-medium text-white inline-flex items-center gap-2 transition-colors"
+              >
+                <Compass className="w-4 h-4 text-[#FF6AA8]" />
+                Explore Discover
+              </button>
+            )}
+          </div>
+        </div>
+
+        {(onOpenCommunities || onOpenExplore) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {onOpenCommunities && (
+              <button
+                type="button"
+                onClick={onOpenCommunities}
+                className="p-5 rounded-2xl bg-[#13131A] border border-white/[0.08] hover:border-[#F43F8E]/40 text-left transition-colors group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#F43F8E]/15 text-[#FF6AA8] flex items-center justify-center shrink-0">
+                    <Users className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-white group-hover:text-[#FF7EB6]">
+                      Browse Communities
+                    </h2>
+                    <p className="text-xs text-[#9A98A8] mt-0.5">
+                      Join public conversation circles across shared topics
+                    </p>
+                  </div>
+                </div>
+              </button>
+            )}
+            {onOpenExplore && (
+              <button
+                type="button"
+                onClick={onOpenExplore}
+                className="p-5 rounded-2xl bg-[#13131A] border border-white/[0.08] hover:border-[#F43F8E]/40 text-left transition-colors group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#F43F8E]/15 text-[#FF6AA8] flex items-center justify-center shrink-0">
+                    <Compass className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-white group-hover:text-[#FF7EB6]">
+                      Discover People &amp; Topics
+                    </h2>
+                    <p className="text-xs text-[#9A98A8] mt-0.5">
+                      Read public conversations and see trending discussions
+                    </p>
+                  </div>
+                </div>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-white border border-[#EDE1E3] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100vh-10.5rem)] min-h-[560px] max-h-[800px] shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+    <div className="orbit-fade-up bg-[#0D0D14] border border-white/[0.08] rounded-3xl overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100vh-8.25rem)] lg:h-[calc(100vh-3.75rem)] min-h-[540px] max-h-[880px] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)]">
       {/* Left Conversation Inbox */}
       <div
-        className={`md:col-span-5 lg:col-span-4 border-b md:border-b-0 md:border-r border-[#EDE1E3] flex-col min-h-0 ${
+        className={`md:col-span-5 lg:col-span-4 border-b md:border-b-0 md:border-r border-white/[0.08] flex-col min-h-0 bg-[#0D0D14] ${
           hasSelectedThread ? 'hidden md:flex' : 'flex'
         }`}
       >
-        <div className="p-3.5 sm:p-4 border-b border-[#EDE1E3] flex items-center justify-between gap-2 shrink-0">
-          <h1 className="font-display text-lg font-bold text-[#1B1718]">Messages</h1>
-          <div className="flex items-center gap-1.5">
+        {/* Top Screen 1 Brand + Action Row */}
+        <div className="px-4 sm:px-5 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
+          <div className="pt-1">
+            <OrbitWordmark size="md" showSwoosh />
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
             {onRefreshConversations && (
               <button
                 type="button"
                 aria-label="Refresh conversations"
-                title="Refresh inbox"
+                title="Refresh"
                 disabled={refreshingInbox}
                 onClick={() => void handleManualInboxRefresh()}
-                className="p-1.5 rounded-xl border border-[#EDE1E3] text-[#6E6265] hover:text-[#D85465] hover:bg-[#FDF5F6] disabled:opacity-50 transition-colors"
+                className="w-9 h-9 rounded-full border border-white/[0.08] bg-[#16161F] text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A] disabled:opacity-50 inline-flex items-center justify-center transition-colors"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshingInbox ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${refreshingInbox ? 'animate-spin' : ''}`} />
               </button>
             )}
             <button
               type="button"
-              onClick={() => setShowCreateGroupModal(true)}
-              title="Create group chat"
-              className="px-2.5 py-1.5 rounded-xl border border-[#EDE1E3] hover:border-[#D85465] hover:bg-[#FCEAEA] text-[#1B1718] hover:text-[#C24253] text-xs font-medium inline-flex items-center gap-1 transition-colors"
+              aria-label="Search conversations"
+              title="Search"
+              onClick={() => searchInputRef.current?.focus()}
+              className="w-9 h-9 rounded-full border border-white/[0.08] bg-[#16161F] text-[#F8F8FA] hover:bg-[#1E1E2A] inline-flex items-center justify-center transition-colors"
             >
-              <Users className="w-3.5 h-3.5" />
-              Group
+              <Search className="w-4 h-4" />
             </button>
             <button
               type="button"
+              onClick={() => setShowCreateGroupModal(true)}
+              title="New Group Chat"
+              aria-label="New Group Chat"
+              className="w-9 h-9 rounded-full border border-white/[0.08] bg-[#16161F] text-[#F8F8FA] hover:border-[#F43F8E]/50 hover:text-[#FF7EB6] inline-flex items-center justify-center transition-colors"
+            >
+              <Users className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="New Message"
+              title="New Message"
               onClick={() => {
                 setShowNewPicker((v) => !v);
                 setPickerError('');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-[#FCEAEA] hover:bg-[#D85465] text-[#C24253] hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors"
+              className="w-9 h-9 rounded-full orbit-gradient-btn text-white inline-flex items-center justify-center transition-transform active:scale-95"
             >
-              <MessageSquarePlus className="w-3.5 h-3.5" />
-              New
+              <Plus className="w-4.5 h-4.5" strokeWidth={2.5} />
             </button>
           </div>
         </div>
 
-        <div className="p-3 border-b border-[#EDE1E3] space-y-2 shrink-0">
+        {/* Messages Title + Requests Pill Row */}
+        <div className="px-4 sm:px-5 pt-2 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0 flex items-center gap-2">
+            <h1 className="font-display text-xl font-bold tracking-tight text-white">
+              {inboxSection === 'requests' ? 'Message Requests' : 'Messages'}
+            </h1>
+            {inboxSection === 'messages' && totalUnreadMessages > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[#F43F8E]/20 border border-[#F43F8E]/35 text-[#FF7EB6] text-[11px] font-bold tabular-nums">
+                {totalUnreadMessages}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              setInboxSection((prev) => (prev === 'requests' ? 'messages' : 'requests'))
+            }
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap ${
+              inboxSection === 'requests'
+                ? 'bg-[#F43F8E]/20 border-[#F43F8E]/60 text-[#FF7EB6]'
+                : 'bg-[#16161F] border-white/[0.1] text-[#D8D6E2] hover:border-[#F43F8E]/40 hover:text-white'
+            }`}
+          >
+            {inboxSection === 'requests'
+              ? 'All Messages'
+              : `Requests (${requestConversations.length})`}
+          </button>
+        </div>
+
+        {/* Dark Search Bar + Subtle Filters */}
+        <div className="px-4 sm:px-5 pb-3 border-b border-white/[0.08] space-y-2.5 shrink-0">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#6E6265] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#9A98A8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="text"
               value={convSearch}
               onChange={(e) => setConvSearch(e.target.value)}
-              placeholder="Search chats & groups..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] placeholder:text-[#6E6265]/75 focus:bg-white focus:border-[#D85465] focus:outline-none"
+              placeholder="Search people or conversations..."
+              className="w-full pl-10 pr-9 py-2.5 rounded-2xl border border-white/[0.08] bg-[#16161F] text-sm text-white placeholder:text-[#7E7C8C] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none transition-colors"
             />
-          </div>
-          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3]">
-            {([
-              { id: 'all', label: 'All' },
-              { id: 'direct', label: 'Direct' },
-              { id: 'group', label: 'Groups' },
-            ] as const).map((tab) => (
+            {convSearch && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setInboxFilter(tab.id)}
-                className={`py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                  inboxFilter === tab.id
-                    ? 'bg-white text-[#C24253] shadow-xs'
-                    : 'text-[#6E6265] hover:text-[#1B1718]'
-                }`}
+                aria-label="Clear search"
+                onClick={() => setConvSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#9A98A8] hover:text-white hover:bg-white/10"
               >
-                {tab.label}
+                <X className="w-3.5 h-3.5" />
               </button>
-            ))}
+            )}
           </div>
+
+          {inboxSection === 'messages' && (
+            <div className="flex items-center gap-1.5">
+              {([
+                { id: 'all', label: 'All' },
+                { id: 'direct', label: 'Direct' },
+                { id: 'group', label: 'Groups' },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setInboxFilter(tab.id)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    inboxFilter === tab.id
+                      ? 'bg-[#F43F8E]/20 text-[#FF7EB6] border border-[#F43F8E]/40'
+                      : 'text-[#9A98A8] hover:text-white hover:bg-[#1A1A24] border border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
+        {/* New Message Quick Picker */}
         {showNewPicker && (
-          <div className="p-3 border-b border-[#EDE1E3] bg-[#FDF5F6] space-y-2 shrink-0">
+          <div className="p-3.5 border-b border-white/[0.08] bg-[#13131A] space-y-2.5 shrink-0 orbit-fade-up">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#1B1718]">Start a new message</span>
+              <span className="text-xs font-semibold text-white">New Message</span>
               <button
                 type="button"
                 onClick={() => setShowNewPicker(false)}
-                className="p-0.5 text-[#6E6265] hover:text-[#1B1718]"
+                className="p-1 rounded-lg text-[#9A98A8] hover:text-white hover:bg-white/10"
                 aria-label="Close new message picker"
               >
                 <X className="w-3.5 h-3.5" />
@@ -1138,22 +1461,23 @@ export function MessagesView({
             <div className="relative">
               <input
                 type="text"
+                autoFocus
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Search by name or @username..."
-                className="w-full px-3 py-1.5 pr-7 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                placeholder="Type a name or @username..."
+                className="w-full px-3.5 py-2 pr-8 rounded-xl border border-white/[0.1] bg-[#1A1A24] text-xs text-white placeholder:text-[#7E7C8C] focus:border-[#F43F8E] focus:outline-none"
               />
               {searchingUsers && (
-                <Loader2 className="w-3.5 h-3.5 text-[#D85465] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                <Loader2 className="w-3.5 h-3.5 text-[#F43F8E] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
               )}
             </div>
             {pickerError && (
-              <p className="text-[11px] text-red-600 leading-snug">{pickerError}</p>
+              <p className="text-[11px] text-rose-400 leading-snug">{pickerError}</p>
             )}
-            <div className="max-h-44 overflow-y-auto space-y-1">
+            <div className="max-h-48 overflow-y-auto space-y-1">
               {pickerSourceUsers.length === 0 ? (
-                <p className="text-[11px] text-[#6E6265] py-2 text-center">
-                  {searchingUsers ? 'Searching people...' : 'No matching registered users found.'}
+                <p className="text-[11px] text-[#9A98A8] py-3 text-center">
+                  {searchingUsers ? 'Searching people...' : 'No matching people found.'}
                 </p>
               ) : (
                 pickerSourceUsers.map((u) => (
@@ -1162,17 +1486,19 @@ export function MessagesView({
                     type="button"
                     disabled={startingChatUid === u.uid}
                     onClick={() => void handleStartConversation(u)}
-                    className="w-full flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-white text-left transition-colors disabled:opacity-60"
+                    className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#1E1E2A] text-left transition-colors disabled:opacity-60"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="xs" orbitRing={false} />
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="sm" orbitRing={false} />
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#1B1718] truncate">{u.displayName}</p>
-                        <p className="text-[11px] text-[#6E6265] truncate">@{u.username}</p>
+                        <p className="text-xs font-semibold text-white truncate">{u.displayName}</p>
+                        <p className="text-[11px] text-[#9A98A8] truncate">@{u.username}</p>
                       </div>
                     </div>
-                    {startingChatUid === u.uid && (
-                      <Loader2 className="w-3.5 h-3.5 text-[#D85465] animate-spin shrink-0" />
+                    {startingChatUid === u.uid ? (
+                      <Loader2 className="w-3.5 h-3.5 text-[#F43F8E] animate-spin shrink-0" />
+                    ) : (
+                      <span className="text-[11px] font-semibold text-[#FF6AA8] shrink-0">Chat</span>
                     )}
                   </button>
                 ))
@@ -1181,165 +1507,264 @@ export function MessagesView({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#EDE1E3]">
+        {/* Conversation List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
           {conversationsError ? (
-            <div className="p-4 m-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 space-y-2">
+            <div className="p-4 m-3 rounded-2xl bg-rose-950/50 border border-rose-500/30 text-xs text-rose-200 space-y-2">
               <p>{conversationsError}</p>
               {onRefreshConversations && (
                 <button
                   type="button"
                   onClick={() => void handleManualInboxRefresh()}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-red-200 text-red-700 font-medium hover:bg-red-100"
+                  className="px-3 py-1.5 rounded-xl bg-[#1A1A24] border border-rose-500/30 text-rose-200 font-medium hover:bg-rose-950"
                 >
                   Retry
                 </button>
               )}
             </div>
-          ) : conversationsLoading && visibleConversations.length === 0 ? (
-            <div className="p-8 flex flex-col items-center justify-center gap-2 text-xs text-[#6E6265]">
-              <Loader2 className="w-4 h-4 text-[#D85465] animate-spin" />
+          ) : conversationsLoading && visibleConversations.length === 0 && !convSearch.trim() ? (
+            <div className="p-10 flex flex-col items-center justify-center gap-2 text-xs text-[#9A98A8]">
+              <Loader2 className="w-5 h-5 text-[#F43F8E] animate-spin" />
               <span>Loading conversations...</span>
             </div>
-          ) : visibleConversations.length === 0 ? (
-            <div className="p-6 text-center">
-              <p className="text-sm font-medium text-[#1B1718]">No conversations found.</p>
-              <p className="mt-1 text-xs text-[#6E6265]">
-                Start a direct message or create a new Group chat above.
+          ) : visibleConversations.length === 0 && inlineMatchingPeople.length === 0 ? (
+            <div className="p-8 text-center space-y-2.5">
+              <div className="w-11 h-11 mx-auto rounded-2xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-center text-[#FF6AA8]">
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-semibold text-white">
+                {inboxSection === 'requests'
+                  ? 'No message requests'
+                  : convSearch.trim()
+                    ? 'No matching conversations'
+                    : 'Your inbox is quiet'}
               </p>
+              <p className="text-xs text-[#9A98A8] max-w-[230px] mx-auto leading-relaxed">
+                {inboxSection === 'requests'
+                  ? 'Messages from people you do not follow yet will appear neatly here.'
+                  : convSearch.trim()
+                    ? `No chats or people matched "${convSearch}".`
+                    : 'Start a conversation using + or discover people in Discover.'}
+              </p>
+              {inboxSection === 'messages' && !convSearch.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewPicker(true);
+                    setPickerError('');
+                  }}
+                  className="mt-1 px-4 py-2 rounded-full orbit-gradient-btn text-white text-xs font-semibold transition-transform active:scale-95"
+                >
+                  Start a conversation
+                </button>
+              )}
             </div>
           ) : (
-            visibleConversations.map((conv) => {
-              const isGroup = conv.type === 'group';
-              const peerId = !isGroup
-                ? conv.participantIds.find((id) => id !== currentUser.uid) || ''
-                : '';
-              const peer = peerId ? allUsers.find((u) => u.uid === peerId) : undefined;
-              const meta = peerId ? conv.participantMeta?.[peerId] : undefined;
-              const title = isGroup
-                ? conv.groupName || 'Group Chat'
-                : peer?.displayName || meta?.displayName || 'ORBIT Member';
-              const subtitle = isGroup
-                ? `${conv.participantIds.length} members`
-                : peer?.username || meta?.username
-                  ? `@${peer?.username || meta?.username}`
+            <>
+              {visibleConversations.map((conv) => {
+                const isGroup = conv.type === 'group';
+                const peerId = !isGroup
+                  ? conv.participantIds.find((id) => id !== currentUser.uid) || ''
                   : '';
-              const avatar = isGroup
-                ? conv.groupAvatarUrl || ''
-                : peer?.avatarUrl || meta?.avatarUrl || '';
-              const online = !isGroup && Boolean(peerId && isUserCurrentlyOnline(presenceMap[peerId]));
-              const unread = conv.unreadCounts?.[currentUser.uid] || 0;
-              const selected = conv.id === selectedConversationId;
+                const peer = peerId ? allUsers.find((u) => u.uid === peerId) : undefined;
+                const meta = peerId ? conv.participantMeta?.[peerId] : undefined;
+                const title = isGroup
+                  ? conv.groupName || 'Group Chat'
+                  : peer?.displayName || meta?.displayName || 'ORBIT Member';
+                const subtitle = isGroup
+                  ? `${conv.participantIds.length} members`
+                  : peer?.username || meta?.username
+                    ? `@${peer?.username || meta?.username}`
+                    : '';
+                const avatar = isGroup
+                  ? conv.groupAvatarUrl || ''
+                  : peer?.avatarUrl || meta?.avatarUrl || '';
+                const online = !isGroup && Boolean(peerId && isUserCurrentlyOnline(presenceMap[peerId]));
+                const unread = conv.unreadCounts?.[currentUser.uid] || 0;
+                const selected = conv.id === selectedConversationId;
+                const sentByMe = Boolean(conv.lastSenderId && conv.lastSenderId === currentUser.uid);
 
-              let senderPrefix = '';
-              if (conv.lastMessageText && conv.lastSenderId) {
-                if (conv.lastSenderId === currentUser.uid) {
-                  senderPrefix = 'You: ';
-                } else if (isGroup) {
-                  const senderName =
-                    allUsers.find((u) => u.uid === conv.lastSenderId)?.displayName ||
-                    conv.participantMeta?.[conv.lastSenderId]?.displayName;
-                  if (senderName) senderPrefix = `${senderName.split(' ')[0]}: `;
+                let senderPrefix = '';
+                if (conv.lastMessageText && conv.lastSenderId) {
+                  if (sentByMe) {
+                    senderPrefix = 'You: ';
+                  } else if (isGroup) {
+                    const senderName =
+                      allUsers.find((u) => u.uid === conv.lastSenderId)?.displayName ||
+                      conv.participantMeta?.[conv.lastSenderId]?.displayName;
+                    if (senderName) senderPrefix = `${senderName.split(' ')[0]}: `;
+                  }
                 }
-              }
-              const lastPreview = conv.lastMessageText
-                ? `${senderPrefix}${conv.lastMessageText}`
-                : 'New conversation';
+                const lastPreview = conv.lastMessageText
+                  ? `${senderPrefix}${conv.lastMessageText}`
+                  : 'Say hello to start chatting';
 
-              return (
-                <button
-                  key={conv.id}
-                  type="button"
-                  onClick={() => onSelectConversation(conv.id)}
-                  className={`w-full p-3.5 flex items-start gap-3 text-left transition-colors ${
-                    selected ? 'bg-[#FCEAEA]/60' : 'hover:bg-[#FDF5F6]'
-                  }`}
-                >
-                  <div className="relative shrink-0">
-                    {isGroup && !avatar ? (
-                      <div className="w-9 h-9 rounded-full bg-[#FCEAEA] border border-[#EDE1E3] flex items-center justify-center text-[#D85465]">
-                        <Users className="w-4 h-4" />
-                      </div>
-                    ) : (
-                      <OrbitAvatar src={avatar} name={title} size="sm" orbitRing={false} />
-                    )}
-                    {online && (
-                      <span
-                        title="Online"
-                        className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
-                      />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[#1B1718] truncate">{title}</p>
-                      <span className="text-[10px] text-[#6E6265] shrink-0">
-                        {formatRelativeTime(conv.lastMessageAt ? conv.lastMessageAt.toDate() : null)}
-                      </span>
-                    </div>
-                    {subtitle && (
-                      <p className="text-[11px] text-[#6E6265] truncate">{subtitle}</p>
-                    )}
-                    <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <p
-                        className={`text-xs truncate ${
-                          unread > 0 ? 'font-semibold text-[#1B1718]' : 'text-[#6E6265]'
-                        }`}
-                      >
-                        {lastPreview}
-                      </p>
-                      {unread > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#D85465] text-white text-[10px] font-semibold tabular-nums shrink-0">
-                          {unread}
-                        </span>
+                return (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => onSelectConversation(conv.id)}
+                    className={`w-full px-4 py-3.5 flex items-center gap-3.5 text-left transition-colors ${
+                      selected
+                        ? 'bg-[#1D1724] border-l-2 border-[#F43F8E]'
+                        : 'hover:bg-[#14141D]'
+                    }`}
+                  >
+                    <div className="relative shrink-0">
+                      {isGroup && !avatar ? (
+                        <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#F43F8E]/30 to-[#7C3AED]/30 border border-[#F43F8E]/35 flex items-center justify-center text-[#FF7EB6]">
+                          <Users className="w-5 h-5" />
+                        </div>
+                      ) : (
+                        <OrbitAvatar src={avatar} name={title} size="md" orbitRing={false} />
+                      )}
+                      {online && (
+                        <span
+                          title="Online"
+                          className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#0D0D14]"
+                        />
                       )}
                     </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-semibold text-white truncate">{title}</p>
+                        <span className="text-[11px] text-[#9A98A8] tabular-nums shrink-0">
+                          {formatRelativeTime(conv.lastMessageAt ? conv.lastMessageAt.toDate() : null)}
+                        </span>
+                      </div>
+                      {subtitle && (
+                        <p className="text-[11px] text-[#7E7C8C] truncate">{subtitle}</p>
+                      )}
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p
+                          className={`text-xs truncate ${
+                            unread > 0 ? 'font-semibold text-white' : 'text-[#9A98A8]'
+                          }`}
+                        >
+                          {lastPreview}
+                        </p>
+                        {unread > 0 ? (
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full orbit-gradient-btn text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+                            {unread}
+                          </span>
+                        ) : sentByMe ? (
+                          <Check className="w-3.5 h-3.5 text-[#9A98A8] shrink-0" />
+                        ) : null}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* Inline People Search Results when searching from main search bar */}
+              {convSearch.trim() && (inlineSearchingUsers || inlineMatchingPeople.length > 0) && (
+                <div className="p-3.5 bg-[#12121A] space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[11px] font-semibold text-[#9A98A8]">
+                      People on ORBIT
+                    </span>
+                    {inlineSearchingUsers && (
+                      <Loader2 className="w-3.5 h-3.5 text-[#F43F8E] animate-spin" />
+                    )}
                   </div>
-                </button>
-              );
-            })
+                  {inlineMatchingPeople.map((u) => (
+                    <button
+                      key={u.uid}
+                      type="button"
+                      disabled={startingChatUid === u.uid}
+                      onClick={() => void handleStartConversation(u)}
+                      className="w-full p-2.5 rounded-2xl bg-[#181822] border border-white/[0.08] hover:border-[#F43F8E]/50 flex items-center justify-between gap-2.5 text-left transition-colors disabled:opacity-60"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="sm" orbitRing={false} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {u.displayName}
+                          </p>
+                          <p className="text-[11px] text-[#9A98A8] truncate">@{u.username}</p>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-xl bg-[#F43F8E]/20 text-[#FF7EB6] text-[11px] font-semibold shrink-0">
+                        {startingChatUid === u.uid ? 'Opening...' : 'Message'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
 
       {/* Right Active Thread + Optional Media Drawer */}
       <div
-        className={`relative md:col-span-7 lg:col-span-8 flex min-h-0 bg-[#FDF5F6]/50 ${
+        className={`relative md:col-span-7 lg:col-span-8 flex min-h-0 bg-[#09090D] ${
           hasSelectedThread ? 'flex' : 'hidden md:flex'
         }`}
       >
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {!activeConv ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-8">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 bg-gradient-to-b from-[#0B0B10] to-[#110D16]">
               {convAccessError ? (
-                <div className="max-w-sm w-full bg-white border border-red-200 rounded-2xl p-5 text-center space-y-3">
-                  <AlertCircle className="w-6 h-6 text-red-600 mx-auto" />
-                  <p className="text-sm font-semibold text-[#1B1718]">Cannot open conversation</p>
-                  <p className="text-xs text-[#6E6265]">{convAccessError}</p>
+                <div className="max-w-sm w-full bg-[#13131A] border border-rose-500/30 rounded-2xl p-5 text-center space-y-3">
+                  <AlertCircle className="w-6 h-6 text-rose-400 mx-auto" />
+                  <p className="text-sm font-semibold text-white">Cannot open conversation</p>
+                  <p className="text-xs text-[#9A98A8]">{convAccessError}</p>
                   <button
                     type="button"
                     onClick={() => onSelectConversation(null)}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3] text-xs font-medium text-[#1B1718]"
+                    className="px-3.5 py-1.5 rounded-xl bg-[#1A1A24] border border-white/[0.08] text-xs font-medium text-white"
                   >
                     Back to inbox
                   </button>
                 </div>
               ) : (
-                <EmptyState
-                  title="No conversation selected"
-                  description="Choose a conversation, create a group chat, or start a new multimedia chat."
-                />
+                <div className="max-w-sm w-full text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto rounded-2xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-center text-[#FF6AA8]">
+                    <MessageCircle className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="font-display text-lg font-bold text-white">
+                      Your ORBIT conversations
+                    </h2>
+                    <p className="text-xs text-[#9A98A8] leading-relaxed">
+                      Select a chat from the left, or start a new conversation with anyone on ORBIT.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewPicker(true);
+                        setPickerError('');
+                      }}
+                      className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-transform active:scale-95"
+                    >
+                      <MessageSquarePlus className="w-4 h-4" />
+                      New Message
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateGroupModal(true)}
+                      className="px-4 py-2.5 rounded-xl border border-white/[0.1] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Users className="w-4 h-4 text-[#FF6AA8]" />
+                      New Group
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           ) : (
             <>
               {/* Thread Header */}
-              <div className="px-3.5 sm:px-5 py-3 bg-white border-b border-[#EDE1E3] flex items-center justify-between gap-2 shrink-0">
+              <div className="px-3.5 sm:px-5 py-3 bg-[#13131A] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     aria-label="Back to conversations"
                     onClick={() => onSelectConversation(null)}
-                    className="md:hidden p-1.5 -ml-1 rounded-xl text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6]"
+                    className="md:hidden p-1.5 -ml-1 rounded-xl text-[#9A98A8] hover:text-white hover:bg-white/10"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
@@ -1357,15 +1782,15 @@ export function MessagesView({
                           size="sm"
                         />
                       ) : (
-                        <div className="w-9 h-9 rounded-full bg-[#FCEAEA] border border-[#EDE1E3] flex items-center justify-center text-[#D85465] shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[#F43F8E]/20 border border-[#F43F8E]/35 flex items-center justify-center text-[#FF7EB6] shrink-0">
                           <Users className="w-4 h-4" />
                         </div>
                       )}
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#1B1718] truncate hover:text-[#C44556]">
+                        <p className="text-sm font-semibold text-white truncate hover:text-[#FF7EB6]">
                           {activeConv.groupName || 'Group Chat'}
                         </p>
-                        <p className="text-xs text-[#6E6265] truncate">
+                        <p className="text-xs text-[#9A98A8] truncate">
                           {typingText || `${activeConv.participantIds.length} members · Tap for info`}
                         </p>
                       </div>
@@ -1379,20 +1804,20 @@ export function MessagesView({
                       <div className="relative shrink-0">
                         <OrbitAvatar src={otherAvatar} name={otherDisplayName} size="sm" />
                         {peerOnline && (
-                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#13131A]" />
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#1B1718] truncate hover:text-[#C44556]">
+                        <p className="text-sm font-semibold text-white truncate hover:text-[#FF7EB6]">
                           {otherDisplayName}
                         </p>
-                        <p className="text-xs text-[#6E6265] truncate">
+                        <p className="text-xs text-[#9A98A8] truncate">
                           {typingText ? (
-                            <span className="text-[#C44556] font-medium">{typingText}</span>
+                            <span className="text-[#FF7EB6] font-medium">{typingText}</span>
                           ) : (
                             <>
                               {otherUsername ? `@${otherUsername} · ` : ''}
-                              <span className={peerOnline ? 'text-emerald-600 font-medium' : ''}>
+                              <span className={peerOnline ? 'text-emerald-400 font-medium' : ''}>
                                 {formatPresenceLabel(peerPresence)}
                               </span>
                             </>
@@ -1414,8 +1839,8 @@ export function MessagesView({
                     }}
                     className={`p-2 rounded-xl transition-colors ${
                       showThreadSearch
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
                     <Search className="w-4 h-4" />
@@ -1427,8 +1852,8 @@ export function MessagesView({
                     onClick={() => setShowMediaDrawer((v) => !v)}
                     className={`p-2 rounded-xl transition-colors ${
                       showMediaDrawer
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
                     <FolderOpen className="w-4 h-4" />
@@ -1439,7 +1864,7 @@ export function MessagesView({
                       title="Group info & members"
                       aria-label="Group info and members"
                       onClick={() => setShowGroupInfoModal(true)}
-                      className="p-2 rounded-xl text-[#6E6265] hover:text-[#D85465] hover:bg-[#FDF5F6] transition-colors"
+                      className="p-2 rounded-xl text-[#9A98A8] hover:text-[#FF7EB6] hover:bg-white/[0.06] transition-colors"
                     >
                       <Info className="w-4 h-4" />
                     </button>
@@ -1451,7 +1876,7 @@ export function MessagesView({
                         onClick={() =>
                           otherId && onReportUser(otherId, `@${otherUsername || otherId}`)
                         }
-                        className="p-2 rounded-xl text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6] transition-colors"
+                        className="p-2 rounded-xl text-[#9A98A8] hover:text-white hover:bg-white/[0.06] transition-colors"
                       >
                         <Flag className="w-4 h-4" />
                       </button>
@@ -1464,7 +1889,7 @@ export function MessagesView({
                             onSelectConversation(null);
                           }
                         }}
-                        className="p-2 rounded-xl text-[#6E6265] hover:text-red-600 hover:bg-red-50 transition-colors"
+                        className="p-2 rounded-xl text-[#9A98A8] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                       >
                         <ShieldBan className="w-4 h-4" />
                       </button>
@@ -1475,18 +1900,18 @@ export function MessagesView({
 
               {/* In-Conversation Search Bar */}
               {showThreadSearch && (
-                <div className="px-4 py-2 bg-[#FDF5F6] border-b border-[#EDE1E3] flex items-center gap-2 shrink-0">
-                  <Search className="w-3.5 h-3.5 text-[#6E6265] shrink-0" />
+                <div className="px-4 py-2 bg-[#16161F] border-b border-white/[0.08] flex items-center gap-2 shrink-0">
+                  <Search className="w-3.5 h-3.5 text-[#9A98A8] shrink-0" />
                   <input
                     type="text"
                     autoFocus
                     value={threadSearchQuery}
                     onChange={(e) => setThreadSearchQuery(e.target.value)}
                     placeholder="Search messages or filenames..."
-                    className="flex-1 bg-transparent text-xs text-[#1B1718] focus:outline-none"
+                    className="flex-1 bg-transparent text-xs text-white placeholder:text-[#7E7C8C] focus:outline-none"
                   />
                   {threadSearchQuery.trim() && (
-                    <span className="text-[11px] text-[#6E6265] tabular-nums shrink-0">
+                    <span className="text-[11px] text-[#9A98A8] tabular-nums shrink-0">
                       {searchMatches.length === 0
                         ? '0 matches'
                         : `${activeMatchIdx + 1} / ${searchMatches.length}`}
@@ -1503,7 +1928,7 @@ export function MessagesView({
                           setActiveMatchIdx(prev);
                           jumpToMessage(searchMatches[prev].id);
                         }}
-                        className="p-1 rounded hover:bg-white text-[#6E6265]"
+                        className="p-1 rounded hover:bg-white/10 text-[#9A98A8] hover:text-white"
                       >
                         <ChevronUp className="w-3.5 h-3.5" />
                       </button>
@@ -1515,7 +1940,7 @@ export function MessagesView({
                           setActiveMatchIdx(next);
                           jumpToMessage(searchMatches[next].id);
                         }}
-                        className="p-1 rounded hover:bg-white text-[#6E6265]"
+                        className="p-1 rounded hover:bg-white/10 text-[#9A98A8] hover:text-white"
                       >
                         <ChevronDown className="w-3.5 h-3.5" />
                       </button>
@@ -1528,7 +1953,7 @@ export function MessagesView({
                       setShowThreadSearch(false);
                       setThreadSearchQuery('');
                     }}
-                    className="p-1 rounded hover:bg-white text-[#6E6265]"
+                    className="p-1 rounded hover:bg-white/10 text-[#9A98A8] hover:text-white"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1537,18 +1962,18 @@ export function MessagesView({
 
               {/* Pinned Message Banner */}
               {activeConv.pinnedMessageId && activeConv.pinnedMessagePreview && (
-                <div className="px-4 py-2 bg-[#FCEAEA]/70 border-b border-[#EDE1E3] flex items-center justify-between gap-2 shrink-0">
+                <div className="px-4 py-2 bg-[#F43F8E]/10 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => jumpToMessage(activeConv.pinnedMessageId!)}
                     className="flex items-center gap-2 min-w-0 text-left flex-1"
                   >
-                    <Pin className="w-3.5 h-3.5 text-[#D85465] shrink-0" />
+                    <Pin className="w-3.5 h-3.5 text-[#FF6AA8] shrink-0" />
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#C24253] block">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#FF7EB6] block">
                         Pinned Message
                       </span>
-                      <p className="text-xs text-[#1B1718] truncate">
+                      <p className="text-xs text-white truncate">
                         {activeConv.pinnedMessagePreview}
                       </p>
                     </div>
@@ -1559,11 +1984,47 @@ export function MessagesView({
                       title="Unpin message"
                       aria-label="Unpin message"
                       onClick={() => void unpinMessage(activeConv.id)}
-                      className="p-1 rounded text-[#C24253] hover:bg-white/70 shrink-0"
+                      className="p-1 rounded text-[#FF7EB6] hover:bg-white/10 shrink-0"
                     >
                       <PinOff className="w-3.5 h-3.5" />
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* Message Request Banner */}
+              {activeIsRequest && !isGroupConv && (
+                <div className="px-4 py-2.5 bg-[#F43F8E]/10 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <p className="text-xs text-white">
+                    <span className="font-semibold">Message request</span>{' '}
+                    <span className="text-[#9A98A8]">
+                      · {otherUsername ? `@${otherUsername}` : otherDisplayName} is not in your following list.
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        acceptMessageRequest(activeConv.id);
+                        setInboxSection('messages');
+                      }}
+                      className="px-3 py-1.5 rounded-xl orbit-gradient-btn text-white text-xs font-semibold transition-transform active:scale-95"
+                    >
+                      Accept
+                    </button>
+                    {otherId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void blockUser(currentUser.uid, otherId);
+                          onSelectConversation(null);
+                        }}
+                        className="px-3 py-1.5 rounded-xl border border-rose-500/35 bg-rose-950/40 hover:bg-rose-950/70 text-xs font-medium text-rose-300 transition-colors"
+                      >
+                        Block
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1575,20 +2036,20 @@ export function MessagesView({
                 }}
               >
                 {messagesLoading && messages.length === 0 ? (
-                  <div className="h-full flex items-center justify-center gap-2 text-xs text-[#6E6265]">
-                    <Loader2 className="w-4 h-4 text-[#D85465] animate-spin" />
+                  <div className="h-full flex items-center justify-center gap-2 text-xs text-[#9A98A8]">
+                    <Loader2 className="w-4 h-4 text-[#F43F8E] animate-spin" />
                     <span>Loading messages...</span>
                   </div>
                 ) : messagesError ? (
-                  <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs text-red-700">
+                  <div className="p-4 rounded-xl bg-rose-950/50 border border-rose-500/30 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-rose-200">
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span>{messagesError}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setMessagesRetryKey((k) => k + 1)}
-                      className="px-3 py-1 rounded-lg bg-white border border-red-200 text-xs font-medium text-red-700 hover:bg-red-100 shrink-0"
+                      className="px-3 py-1 rounded-lg bg-[#1A1A24] border border-rose-500/30 text-xs font-medium text-rose-200 hover:bg-rose-950 shrink-0"
                     >
                       Retry
                     </button>
@@ -1596,19 +2057,19 @@ export function MessagesView({
                 ) : messages.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center py-10">
                     {isGroupConv ? (
-                      <div className="w-14 h-14 rounded-full bg-[#FCEAEA] flex items-center justify-center text-[#D85465]">
+                      <div className="w-14 h-14 rounded-full bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-center text-[#FF6AA8]">
                         <Users className="w-7 h-7" />
                       </div>
                     ) : (
                       <OrbitAvatar src={otherAvatar} name={otherDisplayName} size="md" />
                     )}
-                    <p className="mt-3 text-sm font-semibold text-[#1B1718]">
+                    <p className="mt-3 text-sm font-semibold text-white">
                       {isGroupConv ? activeConv.groupName || 'Group Chat' : otherDisplayName}
                     </p>
                     {!isGroupConv && otherUsername && (
-                      <p className="text-xs text-[#6E6265]">@{otherUsername}</p>
+                      <p className="text-xs text-[#9A98A8]">@{otherUsername}</p>
                     )}
-                    <p className="mt-2 text-xs text-[#6E6265] max-w-xs">
+                    <p className="mt-2 text-xs text-[#9A98A8] max-w-xs">
                       Send text, photos, videos, voice notes, stickers, GIFs, or documents.
                     </p>
                   </div>
@@ -1644,14 +2105,14 @@ export function MessagesView({
                           msgRefs.current[msg.id] = el;
                         }}
                         className={`flex flex-col rounded-xl transition-colors ${
-                          isHighlighted ? 'bg-[#FCEAEA]/70 p-1.5 -m-1.5' : ''
+                          isHighlighted ? 'bg-[#F43F8E]/15 p-1.5 -m-1.5' : ''
                         } ${mine ? 'items-end' : 'items-start'}`}
                       >
                         {showSenderHeader && (
                           <button
                             type="button"
                             onClick={() => onOpenProfile(msg.senderId)}
-                            className={`flex items-center gap-1.5 mb-1 text-[11px] font-medium text-[#6E6265] hover:text-[#1B1718] ${
+                            className={`flex items-center gap-1.5 mb-1 text-[11px] font-medium text-[#9A98A8] hover:text-white ${
                               mine ? 'flex-row-reverse' : ''
                             }`}
                           >
@@ -1680,7 +2141,7 @@ export function MessagesView({
                                 e.stopPropagation();
                                 setReactionPickerMsgId((prev) => (prev === msg.id ? null : msg.id));
                               }}
-                              className="p-1 rounded text-[#6E6265] hover:text-[#D85465] hover:bg-white"
+                              className="p-1 rounded text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/10"
                             >
                               <SmilePlus className="w-3.5 h-3.5" />
                             </button>
@@ -1697,7 +2158,7 @@ export function MessagesView({
                                 });
                                 inputRef.current?.focus();
                               }}
-                              className="p-1 rounded text-[#6E6265] hover:text-[#D85465] hover:bg-white"
+                              className="p-1 rounded text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/10"
                             >
                               <Reply className="w-3.5 h-3.5" />
                             </button>
@@ -1712,7 +2173,7 @@ export function MessagesView({
                                     senderName: senderMeta.displayName,
                                   })
                                 }
-                                className="p-1 rounded text-[#6E6265] hover:text-[#D85465] hover:bg-white"
+                                className="p-1 rounded text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/10"
                               >
                                 <Forward className="w-3.5 h-3.5" />
                               </button>
@@ -1723,10 +2184,10 @@ export function MessagesView({
                                 aria-label="Copy message"
                                 title="Copy"
                                 onClick={() => void handleCopyText(msg)}
-                                className="p-1 rounded text-[#6E6265] hover:text-[#D85465] hover:bg-white"
+                                className="p-1 rounded text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/10"
                               >
                                 {copiedId === msg.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
                                 ) : (
                                   <Copy className="w-3.5 h-3.5" />
                                 )}
@@ -1742,8 +2203,8 @@ export function MessagesView({
                                     ? void unpinMessage(activeConv.id)
                                     : void pinMessage(activeConv.id, msg, currentUser.uid)
                                 }
-                                className={`p-1 rounded hover:bg-white ${
-                                  isPinned ? 'text-[#D85465]' : 'text-[#6E6265] hover:text-[#D85465]'
+                                className={`p-1 rounded hover:bg-white/10 ${
+                                  isPinned ? 'text-[#FF6AA8]' : 'text-[#9A98A8] hover:text-[#FF6AA8]'
                                 }`}
                               >
                                 <Pin className="w-3.5 h-3.5" />
@@ -1760,7 +2221,7 @@ export function MessagesView({
                                   setMessageText(msg.text);
                                   inputRef.current?.focus();
                                 }}
-                                className="p-1 rounded text-[#6E6265] hover:text-[#D85465] hover:bg-white"
+                                className="p-1 rounded text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/10"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
@@ -1772,7 +2233,7 @@ export function MessagesView({
                                 title="Delete"
                                 disabled={deletingId === msg.id}
                                 onClick={() => void handleDeleteMessage(msg)}
-                                className="p-1 rounded text-[#6E6265] hover:text-red-600 hover:bg-white disabled:opacity-40"
+                                className="p-1 rounded text-[#9A98A8] hover:text-rose-400 hover:bg-white/10 disabled:opacity-40"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1782,7 +2243,7 @@ export function MessagesView({
                             {reactionPickerMsgId === msg.id && (
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                className={`absolute bottom-8 z-20 bg-white border border-[#EDE1E3] rounded-full px-2 py-1 shadow-lg flex items-center gap-1 ${
+                                className={`absolute bottom-8 z-20 bg-[#1A1A24] border border-white/[0.12] rounded-full px-2 py-1 shadow-xl flex items-center gap-1 ${
                                   mine ? 'right-0' : 'left-0'
                                 }`}
                               >
@@ -1800,7 +2261,7 @@ export function MessagesView({
                                         msg.reactions
                                       );
                                     }}
-                                    className="w-7 h-7 rounded-full hover:bg-[#FCEAEA] flex items-center justify-center text-base transition-transform hover:scale-110"
+                                    className="w-7 h-7 rounded-full hover:bg-[#F43F8E]/20 flex items-center justify-center text-base transition-transform hover:scale-110"
                                   >
                                     {emoji}
                                   </button>
@@ -1816,8 +2277,8 @@ export function MessagesView({
                                 ? 'space-y-1'
                                 : `px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
                                     mine
-                                      ? 'bg-[#D85465] text-white rounded-br-sm'
-                                      : 'bg-white border border-[#EDE1E3] text-[#1B1718] rounded-bl-sm'
+                                      ? 'bg-gradient-to-br from-[#FF559F] to-[#EC2678] text-white rounded-br-sm shadow-[0_6px_18px_-6px_rgba(244,63,142,0.45)]'
+                                      : 'bg-[#181822] border border-white/[0.08] text-[#F8F8FA] rounded-bl-sm'
                                   }`
                             }
                           >
@@ -1825,10 +2286,10 @@ export function MessagesView({
                               <p
                                 className={`text-[10px] font-medium italic mb-1 flex items-center gap-1 ${
                                   isStickerOrGifCard
-                                    ? 'text-[#6E6265]'
+                                    ? 'text-[#9A98A8]'
                                     : mine
                                       ? 'text-white/80'
-                                      : 'text-[#6E6265]'
+                                      : 'text-[#9A98A8]'
                                 }`}
                               >
                                 <Forward className="w-3 h-3" />
@@ -1844,13 +2305,13 @@ export function MessagesView({
                                 onClick={() => msg.replyToId && jumpToMessage(msg.replyToId)}
                                 className={`w-full text-left mb-2 px-2.5 py-1.5 rounded-lg text-xs border-l-2 ${
                                   isStickerOrGifCard
-                                    ? 'bg-white border-[#D85465] text-[#6E6265]'
+                                    ? 'bg-[#181822] border-[#F43F8E] text-[#9A98A8]'
                                     : mine
-                                      ? 'bg-white/15 border-white/60 text-white/90'
-                                      : 'bg-[#FDF5F6] border-[#D85465] text-[#6E6265]'
+                                      ? 'bg-black/20 border-white/60 text-white/90'
+                                      : 'bg-[#12121A] border-[#F43F8E] text-[#9A98A8]'
                                 }`}
                               >
-                                <p className="font-semibold text-[10px] mb-0.5">
+                                <p className="font-semibold text-[10px] mb-0.5 text-white">
                                   {msg.replyToSenderName || 'Reply'}
                                 </p>
                                 <p className="line-clamp-2">{msg.replyToText}</p>
@@ -1961,11 +2422,11 @@ export function MessagesView({
                                     className={`w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition-all ${
                                       canOpen
                                         ? mine
-                                          ? 'bg-white/15 hover:bg-white/25 text-white'
-                                          : 'bg-[#FCEAEA] hover:bg-[#FADADA] text-[#1B1718] border border-[#D85465]/25'
+                                          ? 'bg-black/20 hover:bg-black/30 text-white'
+                                          : 'bg-[#F43F8E]/15 hover:bg-[#F43F8E]/25 text-white border border-[#F43F8E]/30'
                                         : mine
-                                          ? 'bg-white/10 text-white/75 cursor-default'
-                                          : 'bg-[#FDF5F6] text-[#6E6265] cursor-default'
+                                          ? 'bg-black/15 text-white/75 cursor-default'
+                                          : 'bg-[#12121A] text-[#9A98A8] cursor-default'
                                     }`}
                                   >
                                     <div className="shrink-0">
@@ -1984,14 +2445,14 @@ export function MessagesView({
                                         ) : openedByViewer ? (
                                           <span>24h Snap · Tap to view</span>
                                         ) : (
-                                          <span className="text-[#C24253]">
+                                          <span className="text-[#FF7EB6]">
                                             New Snap · Tap to view
                                           </span>
                                         )}
                                       </p>
                                       <p
                                         className={`text-[10px] inline-flex items-center gap-1 mt-0.5 ${
-                                          mine ? 'text-white/80' : 'text-[#6E6265]'
+                                          mine ? 'text-white/80' : 'text-[#9A98A8]'
                                         }`}
                                       >
                                         {msg.snapViewMode === 'once' ? (
@@ -2018,7 +2479,7 @@ export function MessagesView({
                                     {canOpen && (
                                       <Eye
                                         className={`w-4 h-4 shrink-0 ${
-                                          mine ? 'text-white/85' : 'text-[#D85465]'
+                                          mine ? 'text-white/85' : 'text-[#FF6AA8]'
                                         }`}
                                       />
                                     )}
@@ -2029,7 +2490,7 @@ export function MessagesView({
                                       className={`px-2 py-1 rounded-lg text-[10px] font-semibold inline-flex items-center gap-1 ${
                                         mine
                                           ? 'bg-amber-400/25 text-amber-100'
-                                          : 'bg-amber-100 text-amber-800'
+                                          : 'bg-amber-500/20 text-amber-300'
                                       }`}
                                     >
                                       <ShieldAlert className="w-3 h-3" />
@@ -2066,8 +2527,8 @@ export function MessagesView({
                                   }
                                   className={`px-1.5 py-0.5 rounded-full text-[11px] border inline-flex items-center gap-1 transition-colors ${
                                     reacted
-                                      ? 'bg-[#FCEAEA] border-[#D85465] text-[#C24253] font-semibold'
-                                      : 'bg-white border-[#EDE1E3] text-[#1B1718] hover:bg-[#FDF5F6]'
+                                      ? 'bg-[#F43F8E]/20 border-[#F43F8E]/50 text-[#FF7EB6] font-semibold'
+                                      : 'bg-[#16161F] border-white/[0.1] text-white hover:bg-[#1E1E2A]'
                                   }`}
                                 >
                                   <span>{emoji}</span>
@@ -2080,17 +2541,17 @@ export function MessagesView({
 
                         {/* Timestamp, Edited & Read Receipt */}
                         <div
-                          className="mt-1 flex items-center gap-1.5 text-[10px] text-[#6E6265]"
+                          className="mt-1 flex items-center gap-1.5 text-[10px] text-[#9A98A8]"
                           title={msgDate ? msgDate.toLocaleString() : 'Sending'}
                         >
-                          {isPinned && <Pin className="w-2.5 h-2.5 text-[#D85465]" />}
+                          {isPinned && <Pin className="w-2.5 h-2.5 text-[#FF6AA8]" />}
                           <span>{formatMessageClock(msgDate)}</span>
                           {msg.editedAt && <span className="italic">(edited)</span>}
                           {mine &&
                             (isPendingServerAck ? (
                               <Clock className="w-3 h-3" aria-label="Sending" />
                             ) : seenByOther ? (
-                              <span className="inline-flex items-center gap-0.5 text-[#C44556]">
+                              <span className="inline-flex items-center gap-0.5 text-[#FF7EB6]">
                                 <CheckCheck className="w-3.5 h-3.5" aria-label="Read" />
                                 <span>
                                   {isGroupConv ? `Read by ${readOthersCount}` : 'Read'}
@@ -2109,11 +2570,11 @@ export function MessagesView({
                 )}
 
                 {typingText && (
-                  <div className="flex items-center gap-2 text-xs text-[#C44556] px-2 py-1">
+                  <div className="flex items-center gap-2 text-xs text-[#FF7EB6] px-2 py-1">
                     <span className="inline-flex gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#D85465] animate-bounce" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#D85465] animate-bounce [animation-delay:150ms]" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#D85465] animate-bounce [animation-delay:300ms]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F43F8E] animate-bounce" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F43F8E] animate-bounce [animation-delay:150ms]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F43F8E] animate-bounce [animation-delay:300ms]" />
                     </span>
                     <span className="font-medium">{typingText}</span>
                   </div>
@@ -2124,7 +2585,7 @@ export function MessagesView({
 
               {/* Composer Popover Drawers (Emoji / Stickers & GIFs / Attachments) */}
               {composerDrawer !== 'none' && !composerDisabled && (
-                <div className="bg-white border-t border-[#EDE1E3] p-3 shrink-0">
+                <div className="bg-[#13131A] border-t border-white/[0.08] p-3 shrink-0">
                   {composerDrawer === 'emoji' && (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -2136,8 +2597,8 @@ export function MessagesView({
                               onClick={() => setEmojiCategory(cat.id)}
                               className={`px-2.5 py-1 rounded-xl text-xs font-medium shrink-0 ${
                                 emojiCategory === cat.id
-                                  ? 'bg-[#FCEAEA] text-[#C24253]'
-                                  : 'text-[#6E6265] hover:bg-[#FDF5F6]'
+                                  ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                                  : 'text-[#9A98A8] hover:bg-white/[0.06] hover:text-white'
                               }`}
                             >
                               {cat.label}
@@ -2147,7 +2608,7 @@ export function MessagesView({
                         <button
                           type="button"
                           onClick={() => setComposerDrawer('none')}
-                          className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+                          className="p-1 text-[#9A98A8] hover:text-white"
                           aria-label="Close emoji picker"
                         >
                           <X className="w-4 h-4" />
@@ -2162,7 +2623,7 @@ export function MessagesView({
                               setMessageText((prev) => `${prev}${emoji}`);
                               inputRef.current?.focus();
                             }}
-                            className="h-9 rounded-lg hover:bg-[#FCEAEA] text-xl flex items-center justify-center transition-transform active:scale-90"
+                            className="h-9 rounded-lg hover:bg-[#F43F8E]/20 text-xl flex items-center justify-center transition-transform active:scale-90"
                           >
                             {emoji}
                           </button>
@@ -2174,14 +2635,14 @@ export function MessagesView({
                   {composerDrawer === 'sticker-gif' && (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3]">
+                        <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[#1A1A24] border border-white/[0.08]">
                           <button
                             type="button"
                             onClick={() => setStickerGifTab('stickers')}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold ${
                               stickerGifTab === 'stickers'
-                                ? 'bg-white text-[#C24253] shadow-xs'
-                                : 'text-[#6E6265]'
+                                ? 'bg-[#F43F8E]/25 text-[#FF7EB6]'
+                                : 'text-[#9A98A8] hover:text-white'
                             }`}
                           >
                             Stickers
@@ -2191,8 +2652,8 @@ export function MessagesView({
                             onClick={() => setStickerGifTab('gifs')}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold ${
                               stickerGifTab === 'gifs'
-                                ? 'bg-white text-[#C24253] shadow-xs'
-                                : 'text-[#6E6265]'
+                                ? 'bg-[#F43F8E]/25 text-[#FF7EB6]'
+                                : 'text-[#9A98A8] hover:text-white'
                             }`}
                           >
                             GIFs &amp; Memes
@@ -2201,7 +2662,7 @@ export function MessagesView({
                         <button
                           type="button"
                           onClick={() => setComposerDrawer('none')}
-                          className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+                          className="p-1 text-[#9A98A8] hover:text-white"
                           aria-label="Close sticker and GIF picker"
                         >
                           <X className="w-4 h-4" />
@@ -2218,8 +2679,8 @@ export function MessagesView({
                                 onClick={() => setStickerCategory(cat)}
                                 className={`px-2.5 py-1 rounded-xl text-[11px] font-medium shrink-0 ${
                                   stickerCategory === cat
-                                    ? 'bg-[#FCEAEA] text-[#C24253]'
-                                    : 'text-[#6E6265] hover:bg-[#FDF5F6]'
+                                    ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                                    : 'text-[#9A98A8] hover:bg-white/[0.06] hover:text-white'
                                 }`}
                               >
                                 {cat}
@@ -2246,7 +2707,7 @@ export function MessagesView({
                               value={gifSearch}
                               onChange={(e) => setGifSearch(e.target.value)}
                               placeholder="Search GIFs or memes..."
-                              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-xl border border-white/[0.1] bg-[#1A1A24] text-xs text-white placeholder:text-[#7E7C8C] focus:border-[#F43F8E] focus:outline-none"
                             />
                             <input
                               type="text"
@@ -2254,12 +2715,12 @@ export function MessagesView({
                               value={customMemeCaption}
                               onChange={(e) => setCustomMemeCaption(e.target.value)}
                               placeholder="Custom meme caption..."
-                              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-xl border border-white/[0.1] bg-[#1A1A24] text-xs text-white placeholder:text-[#7E7C8C] focus:border-[#F43F8E] focus:outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => gifUploadInputRef.current?.click()}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#FCEAEA] text-[#C24253] text-xs font-medium inline-flex items-center gap-1 hover:bg-[#D85465] hover:text-white transition-colors"
+                              className="px-2.5 py-1.5 rounded-xl bg-[#F43F8E]/20 text-[#FF7EB6] text-xs font-medium inline-flex items-center gap-1 hover:bg-[#F43F8E] hover:text-white transition-colors"
                             >
                               <Upload className="w-3.5 h-3.5" />
                               Upload GIF
@@ -2274,8 +2735,8 @@ export function MessagesView({
                                   onClick={() => setGifCategory(cat)}
                                   className={`px-2.5 py-1 rounded-xl text-[11px] font-medium shrink-0 ${
                                     gifCategory === cat
-                                      ? 'bg-[#FCEAEA] text-[#C24253]'
-                                      : 'text-[#6E6265] hover:bg-[#FDF5F6]'
+                                      ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                                      : 'text-[#9A98A8] hover:bg-white/[0.06] hover:text-white'
                                   }`}
                                 >
                                   {cat}
@@ -2285,7 +2746,7 @@ export function MessagesView({
                           )}
                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto">
                             {filteredGifs.length === 0 ? (
-                              <p className="col-span-full text-center text-xs text-[#6E6265] py-4">
+                              <p className="col-span-full text-center text-xs text-[#9A98A8] py-4">
                                 No matching GIFs found. Try another keyword or upload a .gif file.
                               </p>
                             ) : (
@@ -2309,24 +2770,24 @@ export function MessagesView({
                         <button
                           type="button"
                           onClick={() => photoVideoInputRef.current?.click()}
-                          className="px-3.5 py-2 rounded-xl border border-[#EDE1E3] hover:border-[#D85465] bg-[#FDF5F6] hover:bg-[#FCEAEA] text-xs font-medium text-[#1B1718] inline-flex items-center gap-2 transition-colors"
+                          className="px-3.5 py-2 rounded-xl border border-white/[0.1] hover:border-[#F43F8E] bg-[#1A1A24] hover:bg-[#F43F8E]/15 text-xs font-medium text-white inline-flex items-center gap-2 transition-colors"
                         >
-                          <ImageIcon className="w-4 h-4 text-[#D85465]" />
+                          <ImageIcon className="w-4 h-4 text-[#FF6AA8]" />
                           <span>Photo or Video</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => docInputRef.current?.click()}
-                          className="px-3.5 py-2 rounded-xl border border-[#EDE1E3] hover:border-[#D85465] bg-[#FDF5F6] hover:bg-[#FCEAEA] text-xs font-medium text-[#1B1718] inline-flex items-center gap-2 transition-colors"
+                          className="px-3.5 py-2 rounded-xl border border-white/[0.1] hover:border-[#F43F8E] bg-[#1A1A24] hover:bg-[#F43F8E]/15 text-xs font-medium text-white inline-flex items-center gap-2 transition-colors"
                         >
-                          <FileText className="w-4 h-4 text-[#D85465]" />
+                          <FileText className="w-4 h-4 text-[#FF6AA8]" />
                           <span>Document / File (PDF, DOCX, XLSX...)</span>
                         </button>
                       </div>
                       <button
                         type="button"
                         onClick={() => setComposerDrawer('none')}
-                        className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+                        className="p-1 text-[#9A98A8] hover:text-white"
                         aria-label="Close attachment menu"
                       >
                         <X className="w-4 h-4" />
@@ -2344,15 +2805,15 @@ export function MessagesView({
                 failedUpload ||
                 sendError ||
                 composerDisabled) && (
-                <div className="px-3.5 pt-2.5 bg-white border-t border-[#EDE1E3] space-y-2 shrink-0">
+                <div className="px-3.5 pt-2.5 bg-[#13131A] border-t border-white/[0.08] space-y-2 shrink-0">
                   {sendError && (
-                    <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-xl bg-rose-950/60 border border-rose-500/35 text-xs text-rose-200 flex items-center justify-between gap-2">
                       <span>{sendError}</span>
                       <button
                         type="button"
                         onClick={() => setSendError('')}
                         aria-label="Dismiss error"
-                        className="text-red-600 hover:text-red-800"
+                        className="text-rose-300 hover:text-white"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2360,28 +2821,28 @@ export function MessagesView({
                   )}
 
                   {isOtherBlocked && (
-                    <div className="px-3 py-2 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3] text-xs text-[#6E6265]">
+                    <div className="px-3 py-2 rounded-xl bg-[#1A1A24] border border-white/[0.08] text-xs text-[#9A98A8]">
                       You have blocked this account. Unblock them in Settings to send messages.
                     </div>
                   )}
 
                   {isMessagingRestrictedByAdmin && (
-                    <div className="px-3 py-2 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3] text-xs text-[#6E6265]">
+                    <div className="px-3 py-2 rounded-xl bg-[#1A1A24] border border-white/[0.08] text-xs text-[#9A98A8]">
                       Only group admins can send messages in this group right now.
                     </div>
                   )}
 
                   {uploadProgress !== null && (
-                    <div className="px-3 py-2 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3] space-y-1.5">
-                      <div className="flex items-center justify-between text-xs text-[#1B1718]">
+                    <div className="px-3 py-2 rounded-xl bg-[#1A1A24] border border-white/[0.08] space-y-1.5">
+                      <div className="flex items-center justify-between text-xs text-white">
                         <span className="font-medium">Uploading media...</span>
-                        <span className="tabular-nums font-semibold text-[#C24253]">
+                        <span className="tabular-nums font-semibold text-[#FF7EB6]">
                           {uploadProgress}%
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-[#EDE1E3] overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
                         <div
-                          className="h-full bg-[#D85465] transition-all"
+                          className="h-full bg-gradient-to-r from-[#FF559F] to-[#EC2678] transition-all"
                           style={{ width: `${uploadProgress}%` }}
                         />
                       </div>
@@ -2389,7 +2850,7 @@ export function MessagesView({
                   )}
 
                   {failedUpload && (
-                    <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-xl bg-rose-950/60 border border-rose-500/35 text-xs text-rose-200 flex items-center justify-between gap-2">
                       <span className="truncate">{failedUpload.error}</span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -2401,7 +2862,7 @@ export function MessagesView({
                               failedUpload.durationSec
                             )
                           }
-                          className="px-2.5 py-1 rounded-lg bg-white border border-red-200 text-red-700 font-semibold hover:bg-red-100"
+                          className="px-2.5 py-1 rounded-lg bg-[#1A1A24] border border-rose-500/35 text-rose-200 font-semibold hover:bg-rose-950"
                         >
                           Retry Upload
                         </button>
@@ -2409,7 +2870,7 @@ export function MessagesView({
                           type="button"
                           onClick={() => setFailedUpload(null)}
                           aria-label="Dismiss failed upload"
-                          className="p-1 text-red-600"
+                          className="p-1 text-rose-300"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -2418,12 +2879,12 @@ export function MessagesView({
                   )}
 
                   {pendingAttachment && (
-                    <div className="px-3 py-2 rounded-xl bg-[#FCEAEA]/60 border border-[#EDE1E3] flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#C24253] truncate">
+                        <p className="text-xs font-semibold text-[#FF7EB6] truncate">
                           Ready to send: {pendingAttachment.upload.fileName}
                         </p>
-                        <p className="text-[11px] text-[#6E6265]">
+                        <p className="text-[11px] text-[#9A98A8]">
                           {pendingAttachment.messageType.toUpperCase()} ·{' '}
                           {formatFileSize(pendingAttachment.upload.size)}
                         </p>
@@ -2432,7 +2893,7 @@ export function MessagesView({
                         type="button"
                         onClick={() => setPendingAttachment(null)}
                         aria-label="Remove attachment"
-                        className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+                        className="p-1 text-[#9A98A8] hover:text-white"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -2440,12 +2901,12 @@ export function MessagesView({
                   )}
 
                   {editingMsg && (
-                    <div className="px-3 py-2 rounded-xl bg-[#FCEAEA]/60 border-l-2 border-[#D85465] flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-xl bg-[#F43F8E]/15 border-l-2 border-[#F43F8E] flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-[11px] font-semibold text-[#C24253]">
+                        <p className="text-[11px] font-semibold text-[#FF7EB6]">
                           Editing message
                         </p>
-                        <p className="text-xs text-[#6E6265] truncate">{editingMsg.text}</p>
+                        <p className="text-xs text-[#9A98A8] truncate">{editingMsg.text}</p>
                       </div>
                       <button
                         type="button"
@@ -2454,7 +2915,7 @@ export function MessagesView({
                           setMessageText('');
                         }}
                         aria-label="Cancel edit"
-                        className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+                        className="p-1 text-[#9A98A8] hover:text-white"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2462,18 +2923,18 @@ export function MessagesView({
                   )}
 
                   {replyingTo && !editingMsg && (
-                    <div className="px-3 py-2 rounded-xl bg-[#FDF5F6] border-l-2 border-[#D85465] flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-xl bg-[#1A1A24] border-l-2 border-[#F43F8E] flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-[11px] font-semibold text-[#C24253]">
+                        <p className="text-[11px] font-semibold text-[#FF7EB6]">
                           Replying to {replyingTo.senderName}
                         </p>
-                        <p className="text-xs text-[#6E6265] truncate">{replyingTo.text}</p>
+                        <p className="text-xs text-[#9A98A8] truncate">{replyingTo.text}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setReplyingTo(null)}
                         aria-label="Cancel reply"
-                        className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+                        className="p-1 text-[#9A98A8] hover:text-white"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2486,7 +2947,7 @@ export function MessagesView({
               <input
                 ref={photoVideoInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,video/mp4,video/webm,video/quicktime,video/x-m4v,video/3gpp,.mov,.m4v,.3gp"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -2519,11 +2980,11 @@ export function MessagesView({
 
               {/* Voice Recording Bar or Standard Composer */}
               {isRecording ? (
-                <div className="p-3 bg-white border-t border-[#EDE1E3] flex items-center justify-between gap-3 shrink-0">
-                  <div className="flex items-center gap-2.5 text-sm font-semibold text-red-600">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
+                <div className="p-3 bg-[#13131A] border-t border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5 text-sm font-semibold text-rose-400">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
                     <span>Recording voice note...</span>
-                    <span className="tabular-nums text-xs text-[#1B1718]">
+                    <span className="tabular-nums text-xs text-white">
                       {formatDurationClock(recordingSeconds)}
                     </span>
                   </div>
@@ -2531,14 +2992,14 @@ export function MessagesView({
                     <button
                       type="button"
                       onClick={() => stopVoiceRecording(true)}
-                      className="px-3 py-2 rounded-xl border border-[#EDE1E3] text-xs font-medium text-[#6E6265] hover:text-red-600"
+                      className="px-3 py-2 rounded-xl border border-white/[0.1] text-xs font-medium text-[#9A98A8] hover:text-rose-400"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={() => stopVoiceRecording(false)}
-                      className="px-3.5 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                      className="px-3.5 py-2 rounded-xl orbit-gradient-btn text-white text-xs font-medium inline-flex items-center gap-1.5"
                     >
                       <Square className="w-3.5 h-3.5 fill-current" />
                       Stop &amp; Send
@@ -2548,7 +3009,7 @@ export function MessagesView({
               ) : (
                 <form
                   onSubmit={handleSend}
-                  className="p-2.5 sm:p-3.5 bg-white border-t border-[#EDE1E3] flex items-center gap-1.5 sm:gap-2 shrink-0"
+                  className="p-2.5 sm:p-3.5 bg-[#13131A] border-t border-white/[0.08] flex items-center gap-1.5 sm:gap-2 shrink-0"
                 >
                   <button
                     type="button"
@@ -2560,8 +3021,8 @@ export function MessagesView({
                     }
                     className={`p-2 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
                       composerDrawer === 'emoji'
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#D85465] hover:bg-[#FDF5F6]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/[0.06]'
                     }`}
                   >
                     <Smile className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -2579,8 +3040,8 @@ export function MessagesView({
                     }
                     className={`p-2 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
                       composerDrawer === 'sticker-gif'
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#D85465] hover:bg-[#FDF5F6]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/[0.06]'
                     }`}
                   >
                     <Sticker className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -2596,8 +3057,8 @@ export function MessagesView({
                     }
                     className={`p-2 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
                       composerDrawer === 'attach'
-                        ? 'bg-[#FCEAEA] text-[#C24253]'
-                        : 'text-[#6E6265] hover:text-[#D85465] hover:bg-[#FDF5F6]'
+                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
+                        : 'text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/[0.06]'
                     }`}
                   >
                     <Paperclip className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -2631,7 +3092,7 @@ export function MessagesView({
                               ? 'Add a caption (optional)...'
                               : 'Write a message...'
                     }
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] placeholder:text-[#6E6265]/75 focus:bg-white focus:border-[#D85465] focus:outline-none disabled:opacity-60"
+                    className="flex-1 min-w-0 px-3.5 py-2 rounded-2xl border border-white/[0.1] bg-[#1A1A24] text-sm text-white placeholder:text-[#7E7C8C] focus:border-[#F43F8E] focus:outline-none disabled:opacity-60"
                   />
 
                   <button
@@ -2640,7 +3101,7 @@ export function MessagesView({
                     aria-label="Record voice message"
                     title="Record voice note"
                     onClick={() => void startVoiceRecording()}
-                    className="p-2 rounded-xl text-[#6E6265] hover:text-[#D85465] hover:bg-[#FDF5F6] shrink-0 disabled:opacity-40 transition-colors"
+                    className="p-2 rounded-xl text-[#9A98A8] hover:text-[#FF6AA8] hover:bg-white/[0.06] shrink-0 disabled:opacity-40 transition-colors"
                   >
                     <Mic className="w-4 h-4 sm:w-5 sm:h-5" />
                   </button>
@@ -2653,7 +3114,7 @@ export function MessagesView({
                       uploadProgress !== null ||
                       (!messageText.trim() && !pendingAttachment)
                     }
-                    className="px-3 sm:px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0 transition-colors"
+                    className="px-3 sm:px-4 py-2 rounded-xl orbit-gradient-btn text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
                   >
                     {sending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />

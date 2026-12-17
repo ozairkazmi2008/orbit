@@ -2,7 +2,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Plus, Trash2, Upload, X } from 'lucide-react';
 import { createStory, deleteStory } from '../lib/orbitApi';
 import { uploadOrbitMedia } from '../lib/media';
-import { formatRelativeTime, VALIDATION_LIMITS } from '../lib/validation';
+import { formatRelativeTime, resolveMediaUrl, VALIDATION_LIMITS } from '../lib/validation';
 import type { Story, UserPublic } from '../types/orbit';
 import { OrbitAvatar } from './OrbitBrand';
 
@@ -10,24 +10,34 @@ interface StoriesBarProps {
   currentUser: UserPublic;
   stories: Story[];
   followingIds: Set<string>;
+  isGuest?: boolean;
+  onRequireAuth?: (action: string) => void;
 }
 
-export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarProps) {
+export function StoriesBar({
+  currentUser,
+  stories,
+  followingIds,
+  isGuest = false,
+  onRequireAuth,
+}: StoriesBarProps) {
   const [creating, setCreating] = React.useState(false);
   const [mediaUrl, setMediaUrl] = React.useState('');
   const [mediaType, setMediaType] = React.useState<'image' | 'video'>('image');
   const [caption, setCaption] = React.useState('');
   const [uploading, setUploading] = React.useState(false);
+  const [uploadProgress, setUploadProgress] = React.useState<number | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState('');
 
   const [viewingIndex, setViewingIndex] = React.useState<number | null>(null);
 
-  // Only show active (non-expired) stories from current user or followed accounts
+  // Show active (non-expired) stories; guests see all active stories while signed-in users see own + following (or public if none followed)
   const nowMs = Date.now();
   const visibleStories = stories.filter((s) => {
     const expMs = s.expiresAt ? s.expiresAt.toDate().getTime() : 0;
     if (expMs <= nowMs) return false;
+    if (isGuest) return true;
     return s.authorId === currentUser.uid || followingIds.has(s.authorId);
   });
 
@@ -50,22 +60,35 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (isGuest) {
+      onRequireAuth?.('share an Orbit Story');
+      return;
+    }
     setError('');
     setUploading(true);
+    setUploadProgress(5);
     try {
-      const res = await uploadOrbitMedia(file);
+      const res = await uploadOrbitMedia(file, {
+        onProgress: (pct) => setUploadProgress(pct),
+      });
       setMediaUrl(res.url);
       setMediaType(res.mediaType);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Story upload failed.');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
   const handlePublishStory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isGuest) {
+      onRequireAuth?.('share an Orbit Story');
+      return;
+    }
     if (!mediaUrl) {
       setError('Upload an image or short video first.');
       return;
@@ -90,31 +113,40 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
   };
 
   const activeStory = viewingIndex !== null ? visibleStories[viewingIndex] || null : null;
+  const resolvedModalMediaUrl = resolveMediaUrl(mediaUrl);
 
   return (
     <>
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl p-4 shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4">
         <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
           {/* Add Story Button */}
           <button
             type="button"
-            onClick={() => setCreating(true)}
+            onClick={() => {
+              if (isGuest) {
+                onRequireAuth?.('share an Orbit Story');
+                return;
+              }
+              setCreating(true);
+            }}
             className="flex flex-col items-center gap-1.5 shrink-0 group"
           >
             <div className="relative">
               <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="md" orbitRing={false} />
-              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#D85465] text-white flex items-center justify-center ring-2 ring-white">
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full orbit-gradient-btn text-white flex items-center justify-center ring-2 ring-[#13131A]">
                 <Plus className="w-3 h-3" />
               </span>
             </div>
-            <span className="text-[11px] font-medium text-[#1B1718] group-hover:text-[#C24253]">
+            <span className="text-[11px] font-medium text-[#F8F8FA] group-hover:text-[#FF7EB6]">
               Add story
             </span>
           </button>
 
           {groupedByAuthor.length === 0 ? (
-            <p className="text-xs text-[#6E6265] pl-2">
-              Share a 24-hour Orbit Story or follow people to see theirs here.
+            <p className="text-xs text-[#9A98A8] pl-2">
+              {isGuest
+                ? 'Active 24-hour Orbit Stories from the community will appear here.'
+                : 'Share a 24-hour Orbit Story or follow people to see theirs here.'}
             </p>
           ) : (
             groupedByAuthor.map((group) => {
@@ -132,7 +164,7 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
                     size="md"
                     hasStoryRing
                   />
-                  <span className="text-[11px] font-medium text-[#1B1718] truncate w-full text-center group-hover:text-[#C24253]">
+                  <span className="text-[11px] font-medium text-[#F8F8FA] truncate w-full text-center group-hover:text-[#FF7EB6]">
                     {group.authorId === currentUser.uid ? 'Your story' : group.authorName.split(' ')[0]}
                   </span>
                 </button>
@@ -144,28 +176,28 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
 
       {/* Create Story Modal */}
       {creating && (
-        <div className="fixed inset-0 z-50 bg-[#1B1718]/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EDE1E3] rounded-2xl max-w-md w-full p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl max-w-md w-full p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-display text-lg font-bold text-[#1B1718]">Add Orbit Story</h2>
+              <h2 className="font-display text-lg font-bold text-[#F8F8FA]">Add Orbit Story</h2>
               <button
                 type="button"
                 aria-label="Close"
                 onClick={() => setCreating(false)}
-                className="p-1.5 rounded-xl text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6]"
+                className="p-1.5 rounded-xl text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handlePublishStory} className="space-y-4">
-              {mediaUrl ? (
-                <div className="relative rounded-xl overflow-hidden border border-[#EDE1E3] bg-[#FDF5F6] max-h-72">
+              {resolvedModalMediaUrl ? (
+                <div className="relative rounded-xl overflow-hidden border border-white/[0.08] bg-[#16161F] max-h-72">
                   {mediaType === 'video' ? (
-                    <video src={mediaUrl} controls className="w-full max-h-72 bg-black" />
+                    <video src={resolvedModalMediaUrl} controls playsInline preload="metadata" className="w-full max-h-72 bg-black" />
                   ) : (
                     <img
-                      src={mediaUrl}
+                      src={resolvedModalMediaUrl}
                       alt="Story preview"
                       referrerPolicy="no-referrer"
                       className="w-full max-h-72 object-cover"
@@ -174,25 +206,27 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
                   <button
                     type="button"
                     onClick={() => setMediaUrl('')}
-                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center"
+                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               ) : (
-                <label className="flex flex-col items-center justify-center h-48 rounded-xl border border-dashed border-[#EDE1E3] bg-[#FDF5F6] hover:border-[#D85465] cursor-pointer transition-colors">
+                <label className="flex flex-col items-center justify-center h-48 rounded-xl border border-dashed border-white/[0.14] bg-[#16161F] hover:border-[#F43F8E] cursor-pointer transition-colors">
                   {uploading ? (
-                    <Loader2 className="w-6 h-6 text-[#D85465] animate-spin" />
+                    <Loader2 className="w-6 h-6 text-[#FF7EB6] animate-spin" />
                   ) : (
-                    <Upload className="w-6 h-6 text-[#D85465]" />
+                    <Upload className="w-6 h-6 text-[#FF7EB6]" />
                   )}
-                  <span className="mt-2 text-xs font-medium text-[#1B1718]">
-                    {uploading ? 'Uploading...' : 'Upload photo or short video'}
+                  <span className="mt-2 text-xs font-medium text-[#F8F8FA]">
+                    {uploading
+                      ? `Uploading${uploadProgress !== null ? ` (${uploadProgress}%)` : '...'}`
+                      : 'Upload photo or short video'}
                   </span>
-                  <span className="mt-1 text-[11px] text-[#6E6265]">Expires automatically after 24 hours</span>
+                  <span className="mt-1 text-[11px] text-[#9A98A8]">Expires automatically after 24 hours</span>
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                    accept="image/*,video/mp4,video/webm,video/quicktime,video/x-m4v,video/3gpp,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.m4v,.3gp"
                     className="hidden"
                     onChange={handleFileSelect}
                   />
@@ -200,7 +234,7 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
               )}
 
               <div>
-                <label htmlFor="story-caption" className="block text-xs font-medium text-[#1B1718] mb-1.5">
+                <label htmlFor="story-caption" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
                   Caption (optional)
                 </label>
                 <input
@@ -210,24 +244,24 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="Add a brief caption..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#EDE1E3] bg-[#FFFDFB] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                  className="w-full px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
                 />
               </div>
 
-              {error && <p className="text-xs text-red-600">{error}</p>}
+              {error && <p className="text-xs text-red-400">{error}</p>}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="px-4 py-2 rounded-xl border border-[#EDE1E3] text-xs font-medium text-[#6E6265] hover:bg-[#FDF5F6]"
+                  className="px-4 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-xs font-medium text-[#C6C4D2] hover:bg-[#1E1E2A]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploading || !mediaUrl}
-                  className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl orbit-gradient-btn text-white text-xs font-medium disabled:opacity-50"
                 >
                   {saving ? 'Sharing...' : 'Share story'}
                 </button>
@@ -240,7 +274,7 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
       {/* Story Viewer Modal */}
       {activeStory && viewingIndex !== null && (
         <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
-          <div className="relative max-w-md w-full bg-[#1B1718] rounded-2xl overflow-hidden border border-white/10">
+          <div className="relative max-w-md w-full bg-[#13131A] rounded-2xl overflow-hidden border border-white/10">
             {/* Top Bar */}
             <div className="absolute top-0 left-0 right-0 z-20 p-4 bg-gradient-to-b from-black/75 to-transparent flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -253,7 +287,7 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {activeStory.authorId === currentUser.uid && (
+                {!isGuest && activeStory.authorId === currentUser.uid && (
                   <button
                     type="button"
                     aria-label="Delete story"
@@ -280,10 +314,16 @@ export function StoriesBar({ currentUser, stories, followingIds }: StoriesBarPro
             {/* Media */}
             <div className="aspect-[9/14] bg-black flex items-center justify-center">
               {activeStory.mediaType === 'video' ? (
-                <video src={activeStory.mediaUrl} controls autoPlay className="w-full h-full object-contain" />
+                <video
+                  src={resolveMediaUrl(activeStory.mediaUrl)}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-contain"
+                />
               ) : (
                 <img
-                  src={activeStory.mediaUrl}
+                  src={resolveMediaUrl(activeStory.mediaUrl)}
                   alt={activeStory.caption || 'Orbit Story'}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"

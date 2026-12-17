@@ -1,5 +1,6 @@
 import React from 'react';
 import { auth } from './firebase';
+import { getApiBaseUrl, resolveApiUrl } from './validation';
 import type {
   ClientGameState,
   PublicRoomSummary,
@@ -34,24 +35,41 @@ export interface RemoteMotionFrame {
 }
 
 function getWsUrl(): string {
+  const apiBase = getApiBaseUrl();
+  if (apiBase) {
+    try {
+      const parsed = new URL(apiBase);
+      const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${parsed.host}/ws/imposterverse`;
+    } catch {
+      // fall back to window.location
+    }
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws/imposterverse`;
 }
 
-async function getFreshToken(): Promise<string> {
+async function getFreshToken(forceRefresh = false): Promise<string> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Sign in to ORBIT to access Gaming.');
-  return user.getIdToken();
+  if (!user || user.isAnonymous) throw new Error('Sign in to ORBIT to access Gaming.');
+  return user.getIdToken(forceRefresh);
 }
 
 async function gamingFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const token = await getFreshToken();
-  const headers = new Headers(init?.headers || {});
-  headers.set('Authorization', `Bearer ${token}`);
-  if (init?.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
+  const runRequest = async (forceRefresh: boolean) => {
+    const token = await getFreshToken(forceRefresh);
+    const headers = new Headers(init?.headers || {});
+    headers.set('Authorization', `Bearer ${token}`);
+    if (init?.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(resolveApiUrl(url), { ...init, headers });
+  };
+
+  let resp = await runRequest(false);
+  if (resp.status === 401) {
+    resp = await runRequest(true);
   }
-  const resp = await fetch(url, { ...init, headers });
   const data = (await resp.json().catch(() => ({}))) as T & { error?: string; code?: string };
   if (!resp.ok) {
     throw new Error(data.error || `Request failed (${resp.status})`);
@@ -59,7 +77,7 @@ async function gamingFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export function useImposterverse(_uid: string) {
+export function useImposterverse(uid: string) {
   const [gameState, setGameState] = React.useState<ClientGameState | null>(null);
   const [publicRooms, setPublicRooms] = React.useState<PublicRoomSummary[]>([]);
   const [activeSession, setActiveSession] = React.useState<ActiveSessionSummary | null>(null);
@@ -71,10 +89,14 @@ export function useImposterverse(_uid: string) {
   const [clockOffsetMs, setClockOffsetMs] = React.useState(0);
 
   const wsRef = React.useRef<WebSocket | null>(null);
+  const wsAuthedRef = React.useRef(false);
+  const wsAuthRetriedRef = React.useRef(false);
+  const wsPingTimerRef = React.useRef<number | null>(null);
   const reconnectTimerRef = React.useRef<number | null>(null);
   const reconnectAttemptRef = React.useRef(0);
   const disposedRef = React.useRef(false);
   const lastMoveSentAtRef = React.useRef(0);
+  const lastHttpMoveSentAtRef = React.useRef(0);
   const motionListenersRef = React.useRef<Set<(frame: RemoteMotionFrame) => void>>(new Set());
   const latestStateRef = React.useRef<ClientGameState | null>(null);
 
@@ -93,6 +115,34 @@ export function useImposterverse(_uid: string) {
     setNotice({ id: `${Date.now()}_${Math.random()}`, tone, message });
   }, []);
 
+  const applyServerState = React.useCallback((nextState: ClientGameState | null) => {
+    if (!nextState) return;
+    setClockOffsetMs(nextState.serverTime - Date.now());
+    setGameState(nextState);
+    setActiveSession({
+      roomId: nextState.roomId,
+      code: nextState.code,
+      roomName: nextState.roomName,
+      phase: nextState.phase,
+      playerCount: nextState.players.length,
+      maxPlayers: nextState.settings.maxPlayers,
+    });
+    for (const p of nextState.players) {
+      if (p.uid !== uid && p.x >= 0 && p.y >= 0) {
+        motionListenersRef.current.forEach((cb) =>
+          cb({
+            uid: p.uid,
+            x: p.x,
+            y: p.y,
+            vx: p.vx,
+            vy: p.vy,
+            facing: p.facing,
+          })
+        );
+      }
+    }
+  }, [uid]);
+
   const refreshRoomsAndSession = React.useCallback(async () => {
     setLoadingRooms(true);
     try {
@@ -106,8 +156,7 @@ export function useImposterverse(_uid: string) {
       setPublicRooms(roomsRes.rooms || []);
       setActiveSession(sessionRes.session || null);
       if (sessionRes.state) {
-        setClockOffsetMs(sessionRes.state.serverTime - Date.now());
-        setGameState(sessionRes.state);
+        applyServerState(sessionRes.state);
       }
     } catch (err) {
       if (!disposedRef.current) {
@@ -116,17 +165,44 @@ export function useImposterverse(_uid: string) {
     } finally {
       if (!disposedRef.current) setLoadingRooms(false);
     }
-  }, []);
+  }, [applyServerState]);
 
-  const sendWs = React.useCallback((event: string, payload: Record<string, unknown> = {}) => {
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setError('Connecting to game server — please retry in a moment.');
-      return false;
-    }
-    ws.send(JSON.stringify({ event, payload }));
-    return true;
-  }, []);
+  const sendAction = React.useCallback(
+    async (event: string, payload: Record<string, unknown> = {}) => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN && wsAuthedRef.current) {
+        ws.send(JSON.stringify({ event, payload }));
+        return true;
+      }
+
+      // Reliable HTTP authoritative action fallback whenever WS is connecting or blocked by proxy
+      try {
+        const res = await gamingFetch<{ ok: boolean; left?: boolean; state: ClientGameState | null }>(
+          '/api/gaming/action',
+          {
+            method: 'POST',
+            body: JSON.stringify({ event, payload }),
+          }
+        );
+        if (disposedRef.current) return false;
+        setError(null);
+        if (res.left) {
+          setGameState(null);
+          setActiveSession(null);
+          void refreshRoomsAndSession();
+        } else if (res.state) {
+          applyServerState(res.state);
+        }
+        return true;
+      } catch (err) {
+        if (!disposedRef.current) {
+          setError(err instanceof Error ? err.message : 'Game action failed.');
+        }
+        return false;
+      }
+    },
+    [applyServerState, refreshRoomsAndSession]
+  );
 
   const connectWebSocket = React.useCallback(async () => {
     if (disposedRef.current) return;
@@ -140,14 +216,21 @@ export function useImposterverse(_uid: string) {
 
     let token = '';
     try {
-      token = await getFreshToken();
+      token = await getFreshToken(false);
     } catch {
       return;
     }
     if (disposedRef.current) return;
 
-    const ws = new WebSocket(getWsUrl());
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(getWsUrl());
+    } catch {
+      return;
+    }
     wsRef.current = ws;
+    wsAuthedRef.current = false;
+    wsAuthRetriedRef.current = false;
 
     ws.onopen = () => {
       reconnectAttemptRef.current = 0;
@@ -162,12 +245,29 @@ export function useImposterverse(_uid: string) {
         return;
       }
 
+      if (msg.event === 'pong') {
+        const info = msg.payload as { serverTime?: number };
+        if (typeof info?.serverTime === 'number') {
+          setClockOffsetMs(info.serverTime - Date.now());
+        }
+        return;
+      }
+
       if (msg.event === 'auth:ok') {
+        wsAuthedRef.current = true;
         setWsConnected(true);
+        setError(null);
+        if (wsPingTimerRef.current !== null) {
+          window.clearInterval(wsPingTimerRef.current);
+        }
+        wsPingTimerRef.current = window.setInterval(() => {
+          if (wsRef.current?.readyState === WebSocket.OPEN && wsAuthedRef.current) {
+            wsRef.current.send(JSON.stringify({ event: 'ping', payload: {} }));
+          }
+        }, 18_000);
         const payload = msg.payload as { state?: ClientGameState | null };
         if (payload?.state) {
-          setClockOffsetMs(payload.state.serverTime - Date.now());
-          setGameState(payload.state);
+          applyServerState(payload.state);
         }
         return;
       }
@@ -175,16 +275,7 @@ export function useImposterverse(_uid: string) {
       if (msg.event === 'room:state') {
         const nextState = msg.payload as ClientGameState | null;
         if (nextState) {
-          setClockOffsetMs(nextState.serverTime - Date.now());
-          setGameState(nextState);
-          setActiveSession({
-            roomId: nextState.roomId,
-            code: nextState.code,
-            roomName: nextState.roomName,
-            phase: nextState.phase,
-            playerCount: nextState.players.length,
-            maxPlayers: nextState.settings.maxPlayers,
-          });
+          applyServerState(nextState);
         }
         return;
       }
@@ -206,7 +297,6 @@ export function useImposterverse(_uid: string) {
           vy: patch.vy ?? 0,
           facing: patch.facing ?? 0,
         };
-        // Mutate latest state snapshot in place for zero-churn 60fps RAF proximity checks
         const cur = latestStateRef.current;
         if (cur) {
           const target = cur.players.find((p) => p.uid === frame.uid);
@@ -242,15 +332,41 @@ export function useImposterverse(_uid: string) {
       }
 
       if (msg.event === 'game:error') {
-        const info = msg.payload as { message?: string };
+        const info = msg.payload as { code?: string; message?: string };
+        if (info?.code === 'UNAUTHORIZED' && !wsAuthedRef.current && !wsAuthRetriedRef.current) {
+          wsAuthRetriedRef.current = true;
+          void getFreshToken(true)
+            .then((fresh) => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ event: 'auth', payload: { token: fresh } }));
+              }
+            })
+            .catch(() => {});
+          return;
+        }
         if (info?.message) {
           setError(info.message);
         }
       }
     };
 
+    ws.onerror = () => {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        try {
+          ws.close();
+        } catch {
+          // ignore close error
+        }
+      }
+    };
+
     ws.onclose = () => {
+      wsAuthedRef.current = false;
       setWsConnected(false);
+      if (wsPingTimerRef.current !== null) {
+        window.clearInterval(wsPingTimerRef.current);
+        wsPingTimerRef.current = null;
+      }
       if (wsRef.current === ws) {
         wsRef.current = null;
       }
@@ -262,7 +378,7 @@ export function useImposterverse(_uid: string) {
         }, delay);
       }
     };
-  }, [pushNotice, refreshRoomsAndSession]);
+  }, [applyServerState, pushNotice, refreshRoomsAndSession]);
 
   React.useEffect(() => {
     disposedRef.current = false;
@@ -271,6 +387,10 @@ export function useImposterverse(_uid: string) {
 
     return () => {
       disposedRef.current = true;
+      if (wsPingTimerRef.current !== null) {
+        window.clearInterval(wsPingTimerRef.current);
+        wsPingTimerRef.current = null;
+      }
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
@@ -282,13 +402,55 @@ export function useImposterverse(_uid: string) {
     };
   }, [connectWebSocket, refreshRoomsAndSession]);
 
+  // Poll public lobby directory when not in a room
   React.useEffect(() => {
     if (gameState) return;
     const handle = window.setInterval(() => {
       void refreshRoomsAndSession();
-    }, 8000);
+    }, 6000);
     return () => window.clearInterval(handle);
   }, [gameState, refreshRoomsAndSession]);
+
+  // Reliable HTTP state sync inside an active room whenever WebSocket is unavailable
+  const activeRoomId = gameState?.roomId || null;
+  const activePhase = gameState?.phase || null;
+
+  React.useEffect(() => {
+    if (!activeRoomId || wsConnected) return;
+    let cancelled = false;
+    const intervalMs =
+      activePhase === 'playing' ||
+      activePhase === 'role_reveal' ||
+      activePhase === 'voting' ||
+      activePhase === 'revote'
+        ? 650
+        : 950;
+
+    const pollState = async () => {
+      try {
+        const res = await gamingFetch<{ state: ClientGameState | null }>('/api/gaming/state');
+        if (cancelled || disposedRef.current) return;
+        if (res.state) {
+          applyServerState(res.state);
+        } else {
+          setGameState(null);
+          setActiveSession(null);
+          void refreshRoomsAndSession();
+        }
+      } catch {
+        // Keep current state cleanly until next retry
+      }
+    };
+
+    const handle = window.setInterval(() => {
+      void pollState();
+    }, intervalMs);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(handle);
+    };
+  }, [activeRoomId, activePhase, wsConnected, applyServerState, refreshRoomsAndSession]);
 
   const createRoom = React.useCallback(
     async (opts: { roomName: string; visibility: RoomVisibility; maxPlayers: number }) => {
@@ -299,8 +461,7 @@ export function useImposterverse(_uid: string) {
           method: 'POST',
           body: JSON.stringify(opts),
         });
-        setClockOffsetMs(res.state.serverTime - Date.now());
-        setGameState(res.state);
+        applyServerState(res.state);
         void connectWebSocket();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not create room.');
@@ -309,7 +470,7 @@ export function useImposterverse(_uid: string) {
         setBusyAction(false);
       }
     },
-    [connectWebSocket]
+    [applyServerState, connectWebSocket]
   );
 
   const joinByCode = React.useCallback(
@@ -321,8 +482,7 @@ export function useImposterverse(_uid: string) {
           method: 'POST',
           body: JSON.stringify({ code }),
         });
-        setClockOffsetMs(res.state.serverTime - Date.now());
-        setGameState(res.state);
+        applyServerState(res.state);
         void connectWebSocket();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to join room.');
@@ -331,7 +491,7 @@ export function useImposterverse(_uid: string) {
         setBusyAction(false);
       }
     },
-    [connectWebSocket]
+    [applyServerState, connectWebSocket]
   );
 
   const joinById = React.useCallback(
@@ -343,8 +503,7 @@ export function useImposterverse(_uid: string) {
           method: 'POST',
           body: JSON.stringify({ roomId }),
         });
-        setClockOffsetMs(res.state.serverTime - Date.now());
-        setGameState(res.state);
+        applyServerState(res.state);
         void connectWebSocket();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to join room.');
@@ -353,14 +512,14 @@ export function useImposterverse(_uid: string) {
         setBusyAction(false);
       }
     },
-    [connectWebSocket]
+    [applyServerState, connectWebSocket]
   );
 
   const leaveRoom = React.useCallback(async () => {
     setError(null);
     try {
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        sendWs('room:leave');
+      if (wsRef.current?.readyState === WebSocket.OPEN && wsAuthedRef.current) {
+        wsRef.current.send(JSON.stringify({ event: 'room:leave', payload: {} }));
       } else {
         await gamingFetch('/api/gaming/rooms/leave', { method: 'POST' });
       }
@@ -371,29 +530,51 @@ export function useImposterverse(_uid: string) {
       setActiveSession(null);
       void refreshRoomsAndSession();
     }
-  }, [refreshRoomsAndSession, sendWs]);
+  }, [refreshRoomsAndSession]);
 
   const sendMove = React.useCallback(
     (x: number, y: number, vx = 0, vy = 0, facing = 0, force = false) => {
+      const payload = {
+        x: Math.round(x * 10) / 10,
+        y: Math.round(y * 10) / 10,
+        vx: Math.round(vx),
+        vy: Math.round(vy),
+        facing: Number(facing.toFixed(3)),
+      };
       const now = performance.now();
-      if (!force && now - lastMoveSentAtRef.current < 48) return;
-      lastMoveSentAtRef.current = now;
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            event: 'player:move',
-            payload: {
-              x: Math.round(x * 10) / 10,
-              y: Math.round(y * 10) / 10,
-              vx: Math.round(vx),
-              vy: Math.round(vy),
-              facing: Number(facing.toFixed(3)),
-            },
-          })
-        );
+      if (wsRef.current?.readyState === WebSocket.OPEN && wsAuthedRef.current) {
+        if (!force && now - lastMoveSentAtRef.current < 48) return;
+        lastMoveSentAtRef.current = now;
+        wsRef.current.send(JSON.stringify({ event: 'player:move', payload }));
+        return;
       }
+      if (!force && now - lastHttpMoveSentAtRef.current < 180) return;
+      lastHttpMoveSentAtRef.current = now;
+      void gamingFetch<{ state: ClientGameState | null }>('/api/gaming/action', {
+        method: 'POST',
+        body: JSON.stringify({ event: 'player:move', payload }),
+      })
+        .then((res) => {
+          if (res.state && !disposedRef.current) {
+            for (const p of res.state.players) {
+              if (p.uid !== uid && p.x >= 0 && p.y >= 0) {
+                motionListenersRef.current.forEach((cb) =>
+                  cb({
+                    uid: p.uid,
+                    x: p.x,
+                    y: p.y,
+                    vx: p.vx,
+                    vy: p.vy,
+                    facing: p.facing,
+                  })
+                );
+              }
+            }
+          }
+        })
+        .catch(() => {});
     },
-    []
+    [uid]
   );
 
   return {
@@ -417,30 +598,31 @@ export function useImposterverse(_uid: string) {
     rejoinActiveSession: () => {
       void refreshRoomsAndSession();
       void connectWebSocket();
-      sendWs('room:state');
+      void sendAction('room:state');
     },
-    toggleReady: () => sendWs('room:ready'),
-    selectColor: (suitColorId: string) => sendWs('room:color', { suitColorId }),
-    updateSettings: (patch: Partial<RoomSettings>) => sendWs('room:settings', patch),
-    kickPlayer: (targetUid: string) => sendWs('room:kick', { targetUid }),
-    closeRoom: () => sendWs('room:close'),
-    startMatch: () => sendWs('room:start'),
-    returnToLobby: () => sendWs('room:return_lobby'),
+    toggleReady: () => void sendAction('room:ready'),
+    selectColor: (suitColorId: string) => void sendAction('room:color', { suitColorId }),
+    updateSettings: (patch: Partial<RoomSettings>) => void sendAction('room:settings', patch),
+    kickPlayer: (targetUid: string) => void sendAction('room:kick', { targetUid }),
+    closeRoom: () => void sendAction('room:close'),
+    startMatch: () => void sendAction('room:start'),
+    returnToLobby: () => void sendAction('room:return_lobby'),
     sendMove,
-    toggleDoor: (doorId: string) => sendWs('door:toggle', { doorId }),
-    enterVent: (ventId: string) => sendWs('vent:enter', { ventId }),
-    moveVent: (targetVentId: string) => sendWs('vent:move', { targetVentId }),
-    exitVent: () => sendWs('vent:exit'),
-    completeTask: (taskId: TaskId) => sendWs('task:complete', { taskId }),
-    eliminatePlayer: (targetUid: string) => sendWs('player:eliminate', { targetUid }),
-    investigatePlayer: (targetUid: string) => sendWs('detective:investigate', { targetUid }),
-    protectPlayer: (targetUid: string) => sendWs('doctor:protect', { targetUid }),
-    triggerSabotage: (type: SabotageType) => sendWs('sabotage:trigger', { type }),
-    repairSabotage: () => sendWs('sabotage:repair'),
-    reportBody: (bodyId?: string) => sendWs('meeting:report', { bodyId }),
-    callEmergency: () => sendWs('meeting:emergency'),
-    castVote: (targetUid: string) => sendWs('vote:cast', { targetUid }),
+    toggleDoor: (doorId: string) => void sendAction('door:toggle', { doorId }),
+    enterVent: (ventId: string) => void sendAction('vent:enter', { ventId }),
+    moveVent: (targetVentId: string) => void sendAction('vent:move', { targetVentId }),
+    exitVent: () => void sendAction('vent:exit'),
+    completeTask: (taskId: TaskId) => void sendAction('task:complete', { taskId }),
+    eliminatePlayer: (targetUid: string) => void sendAction('player:eliminate', { targetUid }),
+    investigatePlayer: (targetUid: string) =>
+      void sendAction('detective:investigate', { targetUid }),
+    protectPlayer: (targetUid: string) => void sendAction('doctor:protect', { targetUid }),
+    triggerSabotage: (type: SabotageType) => void sendAction('sabotage:trigger', { type }),
+    repairSabotage: () => void sendAction('sabotage:repair'),
+    reportBody: (bodyId?: string) => void sendAction('meeting:report', { bodyId }),
+    callEmergency: () => void sendAction('meeting:emergency'),
+    castVote: (targetUid: string) => void sendAction('vote:cast', { targetUid }),
     sendChat: (text: string, channel?: 'lobby' | 'meeting' | 'spectator') =>
-      sendWs('chat:send', { text, channel }),
+      void sendAction('chat:send', { text, channel }),
   };
 }

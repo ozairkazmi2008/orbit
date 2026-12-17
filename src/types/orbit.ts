@@ -5,6 +5,7 @@ export type OrbitView =
   | 'explore'
   | 'orbit-it'
   | 'circles'
+  | 'live'
   | 'messages'
   | 'gaming'
   | 'notifications'

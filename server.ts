@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import type { Request, Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { VerifiedPlayerIdentity } from './server/imposterverseEngine.ts';
-import type { RoomVisibility, SabotageType, TaskId } from './shared/imposterverse.ts';
+import type { RoomVisibility } from './shared/imposterverse.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,24 +95,32 @@ const FIREBASE_PROJECT_ID = getFirebaseProjectId();
 let cachedCerts: Record<string, string> = {};
 let certsExpiresAt = 0;
 
-async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
   const now = Date.now();
-  if (now < certsExpiresAt && Object.keys(cachedCerts).length > 0) {
+  if (!forceRefresh && now < certsExpiresAt && Object.keys(cachedCerts).length > 0) {
     return cachedCerts;
   }
-  const resp = await fetch(
-    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
-  );
-  if (!resp.ok) {
-    throw new Error('Failed to fetch Firebase public certificates');
+  try {
+    const resp = await fetch(
+      'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch Firebase public certificates (${resp.status})`);
+    }
+    const certs = (await resp.json()) as Record<string, string>;
+    const cacheControl = resp.headers.get('cache-control') || '';
+    const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
+    const maxAgeMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+    cachedCerts = certs;
+    certsExpiresAt = now + maxAgeMs;
+    return certs;
+  } catch (err) {
+    if (Object.keys(cachedCerts).length > 0) {
+      return cachedCerts;
+    }
+    throw err;
   }
-  const certs = (await resp.json()) as Record<string, string>;
-  const cacheControl = resp.headers.get('cache-control') || '';
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
-  const maxAgeMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
-  cachedCerts = certs;
-  certsExpiresAt = now + maxAgeMs;
-  return certs;
 }
 
 interface VerifiedTokenPayload {
@@ -122,6 +130,9 @@ interface VerifiedTokenPayload {
   exp: number;
   iat: number;
   email_verified?: boolean;
+  firebase?: {
+    sign_in_provider?: string;
+  };
   name?: string;
   picture?: string;
   email?: string;
@@ -148,8 +159,12 @@ async function verifyFirebaseIdToken(token: string): Promise<VerifiedTokenPayloa
   if (header.alg !== 'RS256' || !header.kid) {
     throw new Error('Invalid token algorithm or key ID');
   }
-  const certs = await getFirebasePublicCerts();
-  const cert = certs[header.kid];
+  let certs = await getFirebasePublicCerts(false);
+  let cert = certs[header.kid];
+  if (!cert) {
+    certs = await getFirebasePublicCerts(true);
+    cert = certs[header.kid];
+  }
   if (!cert) {
     throw new Error('Unknown signing key');
   }
@@ -174,7 +189,8 @@ async function verifyFirebaseIdToken(token: string): Promise<VerifiedTokenPayloa
   if (!payload.sub || !/^[a-zA-Z0-9_-]{1,128}$/.test(payload.sub)) {
     throw new Error('Invalid subject');
   }
-  if (payload.email_verified !== true) {
+  const isGoogleSignIn = payload.firebase?.sign_in_provider === 'google.com';
+  if (payload.email_verified !== true && !isGoogleSignIn) {
     throw new Error('Email must be verified');
   }
   return payload;
@@ -184,11 +200,28 @@ const FIRESTORE_DATABASE_ID = getFirestoreDatabaseId();
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
   'image/gif': 'gif',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
+  'video/3gpp': '3gp',
+};
+
+const MEDIA_EXT_FALLBACK_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  m4v: 'video/x-m4v',
+  '3gp': 'video/3gpp',
 };
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -200,6 +233,8 @@ const EXT_TO_MIME: Record<string, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
   mov: 'video/quicktime',
+  m4v: 'video/x-m4v',
+  '3gp': 'video/3gpp',
   ogg: 'audio/ogg',
   m4a: 'audio/mp4',
   mp3: 'audio/mpeg',
@@ -216,6 +251,27 @@ const EXT_TO_MIME: Record<string, string> = {
   zip: 'application/zip',
 };
 
+function resolvePublicMediaType(
+  rawMime: string,
+  rawFileName: string
+): { ext: string; normalizedMime: string; mediaType: 'image' | 'video'; maxBytes: number } | null {
+  const baseMime = (rawMime || '').split(';')[0].trim().toLowerCase();
+  const extFromName = path.extname(rawFileName || '').slice(1).toLowerCase();
+  const resolvedMime =
+    (MIME_TO_EXT[baseMime] ? baseMime : '') ||
+    MEDIA_EXT_FALLBACK_MIME[extFromName] ||
+    '';
+  const ext = MIME_TO_EXT[resolvedMime];
+  if (!ext) return null;
+  const mediaType = resolvedMime.startsWith('video/') ? 'video' : 'image';
+  return {
+    ext,
+    normalizedMime: resolvedMime === 'image/jpg' ? 'image/jpeg' : resolvedMime,
+    mediaType,
+    maxBytes: mediaType === 'video' ? 25 * 1024 * 1024 : 12 * 1024 * 1024,
+  };
+}
+
 type ChatMediaCategory = 'image' | 'video' | 'voice' | 'document';
 
 interface ChatMediaSpec {
@@ -227,12 +283,15 @@ interface ChatMediaSpec {
 
 const CHAT_MIME_SPECS: Record<string, ChatMediaSpec> = {
   'image/jpeg': { ext: 'jpg', category: 'image', maxBytes: 10 * 1024 * 1024, normalizedMime: 'image/jpeg' },
+  'image/jpg': { ext: 'jpg', category: 'image', maxBytes: 10 * 1024 * 1024, normalizedMime: 'image/jpeg' },
   'image/png': { ext: 'png', category: 'image', maxBytes: 10 * 1024 * 1024, normalizedMime: 'image/png' },
   'image/webp': { ext: 'webp', category: 'image', maxBytes: 10 * 1024 * 1024, normalizedMime: 'image/webp' },
   'image/gif': { ext: 'gif', category: 'image', maxBytes: 10 * 1024 * 1024, normalizedMime: 'image/gif' },
   'video/mp4': { ext: 'mp4', category: 'video', maxBytes: 25 * 1024 * 1024, normalizedMime: 'video/mp4' },
   'video/webm': { ext: 'webm', category: 'video', maxBytes: 25 * 1024 * 1024, normalizedMime: 'video/webm' },
   'video/quicktime': { ext: 'mov', category: 'video', maxBytes: 25 * 1024 * 1024, normalizedMime: 'video/quicktime' },
+  'video/x-m4v': { ext: 'm4v', category: 'video', maxBytes: 25 * 1024 * 1024, normalizedMime: 'video/x-m4v' },
+  'video/3gpp': { ext: '3gp', category: 'video', maxBytes: 25 * 1024 * 1024, normalizedMime: 'video/3gpp' },
   'audio/webm': { ext: 'webm', category: 'voice', maxBytes: 10 * 1024 * 1024, normalizedMime: 'audio/webm' },
   'audio/ogg': { ext: 'ogg', category: 'voice', maxBytes: 10 * 1024 * 1024, normalizedMime: 'audio/ogg' },
   'audio/mp4': { ext: 'm4a', category: 'voice', maxBytes: 10 * 1024 * 1024, normalizedMime: 'audio/mp4' },
@@ -268,6 +327,7 @@ const CHAT_MIME_SPECS: Record<string, ChatMediaSpec> = {
 };
 
 const DOC_EXT_FALLBACK_MIME: Record<string, string> = {
+  ...MEDIA_EXT_FALLBACK_MIME,
   pdf: 'application/pdf',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -338,9 +398,20 @@ async function verifyConversationParticipant(
   }
 }
 
+const verifiedIdentityCache = new Map<
+  string,
+  { identity: VerifiedPlayerIdentity; expiresAt: number }
+>();
+
 async function resolveVerifiedOrbitIdentity(idToken: string): Promise<VerifiedPlayerIdentity> {
   const payload = await verifyFirebaseIdToken(idToken);
   const uid = payload.sub;
+  const now = Date.now();
+  const cached = verifiedIdentityCache.get(uid);
+  if (cached && cached.expiresAt > now) {
+    return cached.identity;
+  }
+
   const fallbackName =
     (typeof payload.name === 'string' && payload.name.trim()) ||
     (typeof payload.email === 'string' && payload.email.split('@')[0]) ||
@@ -349,13 +420,16 @@ async function resolveVerifiedOrbitIdentity(idToken: string): Promise<VerifiedPl
     fallbackName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || `user_${uid.slice(0, 6)}`;
   const fallbackAvatar = typeof payload.picture === 'string' ? payload.picture : '';
 
+  const fallbackIdentity: VerifiedPlayerIdentity = {
+    uid,
+    displayName: fallbackName,
+    username: fallbackUsername,
+    avatarUrl: fallbackAvatar,
+  };
+
   if (!FIREBASE_PROJECT_ID) {
-    return {
-      uid,
-      displayName: fallbackName,
-      username: fallbackUsername,
-      avatarUrl: fallbackAvatar,
-    };
+    verifiedIdentityCache.set(uid, { identity: fallbackIdentity, expiresAt: now + 45_000 });
+    return fallbackIdentity;
   }
 
   try {
@@ -364,14 +438,11 @@ async function resolveVerifiedOrbitIdentity(idToken: string): Promise<VerifiedPl
     )}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/users/${encodeURIComponent(uid)}`;
     const resp = await fetch(firestoreUrl, {
       headers: { Authorization: `Bearer ${idToken}` },
+      signal: AbortSignal.timeout(2500),
     });
     if (!resp.ok) {
-      return {
-        uid,
-        displayName: fallbackName,
-        username: fallbackUsername,
-        avatarUrl: fallbackAvatar,
-      };
+      verifiedIdentityCache.set(uid, { identity: fallbackIdentity, expiresAt: now + 15_000 });
+      return fallbackIdentity;
     }
     const data = (await resp.json()) as {
       fields?: {
@@ -380,27 +451,77 @@ async function resolveVerifiedOrbitIdentity(idToken: string): Promise<VerifiedPl
         avatarUrl?: { stringValue?: string };
       };
     };
-    return {
+    const resolved: VerifiedPlayerIdentity = {
       uid,
       displayName: data.fields?.displayName?.stringValue?.trim() || fallbackName,
       username: data.fields?.username?.stringValue?.trim() || fallbackUsername,
       avatarUrl: data.fields?.avatarUrl?.stringValue?.trim() || fallbackAvatar,
     };
+    verifiedIdentityCache.set(uid, { identity: resolved, expiresAt: now + 45_000 });
+    return resolved;
   } catch {
-    return {
-      uid,
-      displayName: fallbackName,
-      username: fallbackUsername,
-      avatarUrl: fallbackAvatar,
-    };
+    verifiedIdentityCache.set(uid, { identity: fallbackIdentity, expiresAt: now + 15_000 });
+    return fallbackIdentity;
   }
 }
 
-const MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB
+function isAllowedCorsOrigin(originHeader: string): boolean {
+  if (!originHeader) return false;
+  try {
+    const parsed = new URL(originHeader);
+    const host = parsed.hostname.toLowerCase();
+    const isHttps = parsed.protocol === 'https:';
+    const isLocal =
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (host === 'localhost' || host === '127.0.0.1');
+    if (isLocal) return true;
+
+    const appUrl = (process.env.APP_URL || '').trim();
+    if (appUrl) {
+      try {
+        if (new URL(appUrl).origin === parsed.origin) return true;
+      } catch {
+        // ignore invalid APP_URL
+      }
+    }
+
+    if (!isHttps) return false;
+    return (
+      host === 'orbit.dev' ||
+      host.endsWith('.orbit.dev') ||
+      host === 'orbiting.devs.surf' ||
+      host.endsWith('.orbiting.devs.surf') ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.vercel.app')
+    );
+  } catch {
+    return false;
+  }
+}
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Origin-validated CORS for orbit.dev, orbiting.devs.surf, Vercel, Cloud Run, and localhost
+  app.use('/api', (req: Request, res: Response, next) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    if (origin && isAllowedCorsOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, X-Orbit-Mime, X-Orbit-Filename, X-Orbit-Conversation-Id'
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -413,37 +534,75 @@ async function startServer() {
 
   app.post(
     '/api/media/upload',
-    express.json({ limit: '18mb' }),
+    express.raw({ type: '*/*', limit: '26mb' }),
     async (req: Request, res: Response) => {
       try {
         const authHeader = req.headers.authorization || '';
         const match = authHeader.match(/^Bearer\s+(.+)$/i);
         if (!match) {
-          res.status(401).json({ error: 'Authentication required' });
+          res.status(401).json({ error: 'Authentication required to upload media.' });
           return;
         }
         const tokenPayload = await verifyFirebaseIdToken(match[1]);
+        const contentType = String(req.headers['content-type'] || '').toLowerCase();
 
-        const body = req.body as { mimeType?: unknown; dataBase64?: unknown };
-        if (typeof body.mimeType !== 'string' || typeof body.dataBase64 !== 'string') {
-          res.status(400).json({ error: 'Invalid upload payload' });
+        let buffer: Buffer;
+        let rawMime = '';
+        let rawFilename = '';
+
+        if (contentType.includes('application/json')) {
+          const rawJsonText = Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : '';
+          let parsedJson: { mimeType?: unknown; dataBase64?: unknown; fileName?: unknown } = {};
+          try {
+            parsedJson = JSON.parse(rawJsonText) as {
+              mimeType?: unknown;
+              dataBase64?: unknown;
+              fileName?: unknown;
+            };
+          } catch {
+            res.status(400).json({ error: 'Invalid JSON upload payload.' });
+            return;
+          }
+          if (typeof parsedJson.mimeType !== 'string' || typeof parsedJson.dataBase64 !== 'string') {
+            res.status(400).json({ error: 'Invalid upload payload.' });
+            return;
+          }
+          rawMime = parsedJson.mimeType;
+          rawFilename = typeof parsedJson.fileName === 'string' ? parsedJson.fileName : '';
+          const cleanBase64 = parsedJson.dataBase64.replace(/^data:[^;]+;base64,/, '');
+          buffer = Buffer.from(cleanBase64, 'base64');
+        } else {
+          rawMime = String(req.headers['x-orbit-mime'] || req.headers['content-type'] || '');
+          rawFilename = String(req.headers['x-orbit-filename'] || '');
+          try {
+            rawFilename = decodeURIComponent(rawFilename);
+          } catch {
+            // keep original if malformed
+          }
+          buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        }
+
+        const resolved = resolvePublicMediaType(rawMime, rawFilename);
+        if (!resolved) {
+          res.status(400).json({
+            error: 'Unsupported media format. Use JPEG, PNG, WebP, GIF, MP4, WebM, MOV, M4V, or 3GP.',
+          });
           return;
         }
 
-        const ext = MIME_TO_EXT[body.mimeType];
-        if (!ext) {
-          res.status(400).json({ error: 'Unsupported media format. Use JPEG, PNG, WebP, GIF, MP4, or WebM.' });
+        if (buffer.length === 0) {
+          res.status(400).json({ error: 'Uploaded media file is empty.' });
+          return;
+        }
+        if (buffer.length > resolved.maxBytes) {
+          const maxMb = Math.round(resolved.maxBytes / (1024 * 1024));
+          res.status(400).json({
+            error: `${resolved.mediaType === 'video' ? 'Videos' : 'Images'} must be ${maxMb} MB or smaller.`,
+          });
           return;
         }
 
-        const cleanBase64 = body.dataBase64.replace(/^data:[^;]+;base64,/, '');
-        const buffer = Buffer.from(cleanBase64, 'base64');
-        if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-          res.status(400).json({ error: 'Media file must be between 1 byte and 12 MB.' });
-          return;
-        }
-
-        const safeFileName = `${tokenPayload.sub}_${crypto.randomUUID()}.${ext}`;
+        const safeFileName = `${tokenPayload.sub}_${crypto.randomUUID()}.${resolved.ext}`;
         const destPath = path.resolve(UPLOADS_DIR, safeFileName);
         if (!destPath.startsWith(UPLOADS_DIR + path.sep)) {
           res.status(400).json({ error: 'Invalid file destination' });
@@ -453,11 +612,17 @@ async function startServer() {
         await fs.promises.writeFile(destPath, buffer);
         res.status(201).json({
           url: `/api/media/${safeFileName}`,
-          mediaType: body.mimeType.startsWith('video/') ? 'video' : 'image',
+          mediaType: resolved.mediaType,
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Upload failed';
-        const status = message.includes('Token') || message.includes('JWT') || message.includes('verified') || message.includes('signature') ? 401 : 400;
+        const status =
+          message.includes('Token') ||
+          message.includes('JWT') ||
+          message.includes('verified') ||
+          message.includes('signature')
+            ? 401
+            : 400;
         res.status(status).json({ error: message });
       }
     }
@@ -480,6 +645,8 @@ async function startServer() {
       const contentType = EXT_TO_MIME[ext] || 'application/octet-stream';
       res.setHeader('Content-Type', contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.sendFile(targetPath);
     } catch {
@@ -772,6 +939,8 @@ async function startServer() {
       const contentType = EXT_TO_MIME[ext] || 'application/octet-stream';
       res.setHeader('Content-Type', contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', 'private, max-age=3600');
       if (req.query.download === '1') {
         const requestedName = sanitizeSafeDownloadName(
@@ -812,7 +981,17 @@ async function startServer() {
     engineImportUrl
   )) as typeof import('./server/imposterverseEngine.ts');
 
+  const builtLiveEnginePath = path.resolve(distDir, 'server', 'liveRoomsEngine.mjs');
+  const liveEngineImportUrl =
+    isProduction && fs.existsSync(builtLiveEnginePath)
+      ? pathToFileURL(builtLiveEnginePath).href
+      : './server/liveRoomsEngine.ts';
+  const { LiveRoomsEngine } = (await import(
+    liveEngineImportUrl
+  )) as typeof import('./server/liveRoomsEngine.ts');
+
   const userSockets = new Map<string, Set<WebSocket>>();
+  const liveUserSockets = new Map<string, Set<WebSocket>>();
   const sendWsJson = (ws: WebSocket, event: string, payload: unknown) => {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ event, payload }));
@@ -838,6 +1017,28 @@ async function startServer() {
         }
       }
     },
+  });
+
+  const liveEngine = new LiveRoomsEngine({
+    sendToUser: (uid, event, payload) => {
+      const sockets = liveUserSockets.get(uid);
+      if (!sockets) return;
+      for (const sock of sockets) {
+        sendWsJson(sock, event, payload);
+      }
+    },
+    broadcastRoomList: (rooms) => {
+      for (const sockets of liveUserSockets.values()) {
+        for (const sock of sockets) {
+          sendWsJson(sock, 'live:rooms', { rooms });
+        }
+      }
+    },
+  });
+
+  app.get('/api/live/rooms', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ rooms: liveEngine.getPublicRooms() });
   });
 
   const requireGamingAuth = async (req: Request): Promise<VerifiedPlayerIdentity> => {
@@ -917,7 +1118,7 @@ async function startServer() {
         const state = gameEngine.createRoom(identity, {
           roomName: typeof body.roomName === 'string' ? body.roomName : '',
           visibility,
-          maxPlayers: typeof body.maxPlayers === 'number' ? body.maxPlayers : 8,
+          maxPlayers: typeof body.maxPlayers === 'number' ? body.maxPlayers : 0,
         });
         res.status(201).json({ state });
       } catch (err) {
@@ -959,6 +1160,41 @@ async function startServer() {
       sendGamingHttpError(res, err);
     }
   });
+
+  app.get('/api/gaming/state', async (req: Request, res: Response) => {
+    try {
+      const identity = await requireGamingAuth(req);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ state: gameEngine.getClientStateForUser(identity.uid) });
+    } catch (err) {
+      sendGamingHttpError(res, err);
+    }
+  });
+
+  app.post(
+    '/api/gaming/action',
+    express.json({ limit: '16kb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const identity = await requireGamingAuth(req);
+        const body = (req.body || {}) as {
+          event?: unknown;
+          payload?: Record<string, unknown>;
+        };
+        const event = typeof body.event === 'string' ? body.event : '';
+        if (!event) {
+          throw new GameActionError('UNKNOWN_EVENT', 'Missing game action event.');
+        }
+        const payload =
+          body.payload && typeof body.payload === 'object' ? body.payload : {};
+        const result = gameEngine.dispatchPlayerAction(identity.uid, event, payload);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, left: Boolean(result.left), state: result.state });
+      } catch (err) {
+        sendGamingHttpError(res, err);
+      }
+    }
+  );
 
   // Monetag Ad Monetization service worker (root scope & verification)
   app.get(['/sw.js', '/assets/aistudio/sw_fdd68c34.js'], (_req: Request, res: Response, next) => {
@@ -1023,14 +1259,25 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
+  const liveWss = new WebSocketServer({ noServer: true });
 
   interface AuthedSocket extends WebSocket {
     orbitUid?: string;
+    orbitIdentity?: VerifiedPlayerIdentity;
     isAlive?: boolean;
   }
 
   const wsHeartbeat = setInterval(() => {
     wss.clients.forEach((client) => {
+      const sock = client as AuthedSocket;
+      if (sock.isAlive === false) {
+        sock.terminate();
+        return;
+      }
+      sock.isAlive = false;
+      sock.ping();
+    });
+    liveWss.clients.forEach((client) => {
       const sock = client as AuthedSocket;
       if (sock.isAlive === false) {
         sock.terminate();
@@ -1047,13 +1294,19 @@ async function startServer() {
   });
 
   httpServer.on('upgrade', (req, socket, head) => {
-    const reqUrl = req.url || '';
-    if (!reqUrl.startsWith('/ws/imposterverse')) {
+    const reqUrl = (req.url || '').split('?')[0];
+    if (reqUrl === '/ws/imposterverse') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws);
+      });
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws);
-    });
+    if (reqUrl === '/ws/live') {
+      liveWss.handleUpgrade(req, socket, head, (ws) => {
+        liveWss.emit('connection', ws);
+      });
+      return;
+    }
   });
 
   wss.on('connection', (rawWs: WebSocket) => {
@@ -1061,6 +1314,9 @@ async function startServer() {
     ws.isAlive = true;
     ws.on('pong', () => {
       ws.isAlive = true;
+    });
+    ws.on('error', () => {
+      // Prevent unhandled socket errors from terminating the process
     });
 
     const authTimeout = setTimeout(() => {
@@ -1071,9 +1327,10 @@ async function startServer() {
         });
         ws.close(4001, 'Unauthorized');
       }
-    }, 10_000);
+    }, 20_000);
 
     ws.on('message', async (rawBuf) => {
+      ws.isAlive = true;
       let msg: { event?: string; payload?: Record<string, unknown> };
       try {
         msg = JSON.parse(rawBuf.toString('utf-8')) as {
@@ -1090,6 +1347,14 @@ async function startServer() {
         string,
         unknown
       >;
+
+      if (event === 'ping') {
+        if (ws.orbitUid) {
+          gameEngine.touchPlayer(ws.orbitUid);
+        }
+        sendWsJson(ws, 'pong', { serverTime: Date.now() });
+        return;
+      }
 
       if (event === 'auth') {
         const token = typeof payload.token === 'string' ? payload.token.trim() : '';
@@ -1131,127 +1396,11 @@ async function startServer() {
 
       const uid = ws.orbitUid;
       try {
-        switch (event) {
-          case 'room:state': {
-            const state = gameEngine.getClientStateForUser(uid);
-            sendWsJson(ws, 'room:state', state);
-            break;
-          }
-          case 'room:ready':
-            gameEngine.toggleReady(uid);
-            break;
-          case 'room:color':
-            if (typeof payload.suitColorId === 'string') {
-              gameEngine.selectSuitColor(uid, payload.suitColorId);
-            }
-            break;
-          case 'room:settings':
-            gameEngine.updateSettings(uid, payload);
-            break;
-          case 'room:kick':
-            if (typeof payload.targetUid === 'string') {
-              gameEngine.kickPlayer(uid, payload.targetUid);
-            }
-            break;
-          case 'room:close':
-            gameEngine.closeRoom(uid);
-            break;
-          case 'room:start':
-            gameEngine.startMatch(uid);
-            break;
-          case 'room:return_lobby':
-            gameEngine.returnToLobby(uid);
-            break;
-          case 'room:leave':
-            gameEngine.leaveRoom(uid);
-            sendWsJson(ws, 'room:closed', { roomId: '', reason: 'You left the room.' });
-            break;
-          case 'player:move':
-            gameEngine.movePlayer(
-              uid,
-              Number(payload.x),
-              Number(payload.y),
-              Number(payload.vx || 0),
-              Number(payload.vy || 0),
-              Number(payload.facing || 0)
-            );
-            break;
-          case 'door:toggle':
-            if (typeof payload.doorId === 'string') {
-              gameEngine.toggleDoor(uid, payload.doorId);
-            }
-            break;
-          case 'vent:enter':
-            if (typeof payload.ventId === 'string') {
-              gameEngine.ventEnter(uid, payload.ventId);
-            }
-            break;
-          case 'vent:move':
-            if (typeof payload.targetVentId === 'string') {
-              gameEngine.ventMove(uid, payload.targetVentId);
-            }
-            break;
-          case 'vent:exit':
-            gameEngine.ventExit(uid);
-            break;
-          case 'task:complete':
-            if (typeof payload.taskId === 'string') {
-              gameEngine.completeTask(uid, payload.taskId as TaskId);
-            }
-            break;
-          case 'player:eliminate':
-            if (typeof payload.targetUid === 'string') {
-              gameEngine.eliminatePlayer(uid, payload.targetUid);
-            }
-            break;
-          case 'detective:investigate':
-            if (typeof payload.targetUid === 'string') {
-              gameEngine.detectiveInvestigate(uid, payload.targetUid);
-            }
-            break;
-          case 'doctor:protect':
-            if (typeof payload.targetUid === 'string') {
-              gameEngine.doctorProtect(uid, payload.targetUid);
-            }
-            break;
-          case 'sabotage:trigger':
-            if (typeof payload.type === 'string') {
-              gameEngine.triggerSabotage(uid, payload.type as SabotageType);
-            }
-            break;
-          case 'sabotage:repair':
-            gameEngine.repairSabotage(uid);
-            break;
-          case 'meeting:report':
-            gameEngine.reportBody(
-              uid,
-              typeof payload.bodyId === 'string' ? payload.bodyId : undefined
-            );
-            break;
-          case 'meeting:emergency':
-            gameEngine.callEmergencyMeeting(uid);
-            break;
-          case 'vote:cast':
-            if (typeof payload.targetUid === 'string') {
-              gameEngine.castVote(uid, payload.targetUid);
-            }
-            break;
-          case 'chat:send':
-            if (typeof payload.text === 'string') {
-              const ch =
-                payload.channel === 'lobby' ||
-                payload.channel === 'meeting' ||
-                payload.channel === 'spectator'
-                  ? payload.channel
-                  : undefined;
-              gameEngine.sendChatMessage(uid, payload.text, ch);
-            }
-            break;
-          default:
-            sendWsJson(ws, 'game:error', {
-              code: 'UNKNOWN_EVENT',
-              message: `Unknown game action: ${event}`,
-            });
+        const result = gameEngine.dispatchPlayerAction(uid, event, payload);
+        if (event === 'room:state') {
+          sendWsJson(ws, 'room:state', result.state);
+        } else if (event === 'room:leave') {
+          sendWsJson(ws, 'room:closed', { roomId: '', reason: 'You left the room.' });
         }
       } catch (err) {
         if (err instanceof GameActionError) {
@@ -1275,6 +1424,189 @@ async function startServer() {
         if (set.size === 0) {
           userSockets.delete(uid);
           gameEngine.handleSocketDisconnected(uid);
+        }
+      }
+    });
+  });
+
+  liveWss.on('connection', (rawWs: WebSocket) => {
+    const ws = rawWs as AuthedSocket;
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+    ws.on('error', () => {
+      // Prevent unhandled socket errors from terminating the process
+    });
+
+    const authTimeout = setTimeout(() => {
+      if (!ws.orbitUid && ws.readyState === WebSocket.OPEN) {
+        sendWsJson(ws, 'live:error', {
+          code: 'UNAUTHORIZED',
+          message: 'Authentication timeout.',
+        });
+        ws.close(4001, 'Unauthorized');
+      }
+    }, 20_000);
+
+    ws.on('message', async (rawBuf) => {
+      ws.isAlive = true;
+      let msg: { event?: string; payload?: Record<string, unknown> };
+      try {
+        msg = JSON.parse(rawBuf.toString('utf-8')) as {
+          event?: string;
+          payload?: Record<string, unknown>;
+        };
+      } catch {
+        sendWsJson(ws, 'live:error', { code: 'BAD_PAYLOAD', message: 'Invalid JSON frame.' });
+        return;
+      }
+
+      const event = typeof msg.event === 'string' ? msg.event : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<
+        string,
+        unknown
+      >;
+
+      if (event === 'ping') {
+        sendWsJson(ws, 'pong', { serverTime: Date.now() });
+        return;
+      }
+
+      if (event === 'auth') {
+        const token = typeof payload.token === 'string' ? payload.token.trim() : '';
+        if (!token) {
+          sendWsJson(ws, 'live:error', { code: 'UNAUTHORIZED', message: 'Missing auth token.' });
+          return;
+        }
+        try {
+          const identity = await resolveVerifiedOrbitIdentity(token);
+          clearTimeout(authTimeout);
+          ws.orbitUid = identity.uid;
+          ws.orbitIdentity = identity;
+          let set = liveUserSockets.get(identity.uid);
+          if (!set) {
+            set = new Set<WebSocket>();
+            liveUserSockets.set(identity.uid, set);
+          }
+          set.add(ws);
+          sendWsJson(ws, 'auth:ok', {
+            uid: identity.uid,
+            rooms: liveEngine.getPublicRooms(),
+          });
+        } catch (err) {
+          sendWsJson(ws, 'live:error', {
+            code: 'UNAUTHORIZED',
+            message: err instanceof Error ? err.message : 'Authentication failed.',
+          });
+        }
+        return;
+      }
+
+      if (!ws.orbitUid || !ws.orbitIdentity) {
+        sendWsJson(ws, 'live:error', {
+          code: 'UNAUTHORIZED',
+          message: 'Authenticate before joining live rooms.',
+        });
+        return;
+      }
+
+      const identity = ws.orbitIdentity;
+
+      try {
+        if (event === 'live:list') {
+          sendWsJson(ws, 'live:rooms', { rooms: liveEngine.getPublicRooms() });
+          return;
+        }
+
+        if (event === 'live:create') {
+          const title = typeof payload.title === 'string' ? payload.title : '';
+          const topic = typeof payload.topic === 'string' ? payload.topic : '';
+          const mode = payload.mode === 'audio_only' ? 'audio_only' : 'audio_video';
+          liveEngine.createRoom({
+            uid: identity.uid,
+            displayName: identity.displayName,
+            username: identity.username,
+            avatarUrl: identity.avatarUrl,
+            title,
+            topic,
+            mode,
+            micMuted: Boolean(payload.micMuted),
+            camEnabled: payload.camEnabled !== false,
+            audioOnly: Boolean(payload.audioOnly) || mode === 'audio_only',
+          });
+          return;
+        }
+
+        if (event === 'live:join') {
+          const roomId = typeof payload.roomId === 'string' ? payload.roomId.trim() : '';
+          if (!roomId) throw new Error('Missing room ID.');
+          liveEngine.joinRoom({
+            roomId,
+            uid: identity.uid,
+            displayName: identity.displayName,
+            username: identity.username,
+            avatarUrl: identity.avatarUrl,
+            micMuted: Boolean(payload.micMuted),
+            camEnabled: payload.camEnabled !== false,
+            audioOnly: Boolean(payload.audioOnly),
+          });
+          return;
+        }
+
+        if (event === 'live:leave') {
+          liveEngine.leaveRoom(identity.uid);
+          return;
+        }
+
+        if (event === 'live:media_state') {
+          liveEngine.updateMediaState(identity.uid, {
+            micMuted: typeof payload.micMuted === 'boolean' ? payload.micMuted : undefined,
+            camEnabled: typeof payload.camEnabled === 'boolean' ? payload.camEnabled : undefined,
+            audioOnly: typeof payload.audioOnly === 'boolean' ? payload.audioOnly : undefined,
+          });
+          return;
+        }
+
+        if (event === 'live:chat') {
+          const text = typeof payload.text === 'string' ? payload.text : '';
+          liveEngine.sendRoomChat(identity.uid, text);
+          return;
+        }
+
+        if (
+          event === 'live:rtc_offer' ||
+          event === 'live:rtc_answer' ||
+          event === 'live:rtc_ice'
+        ) {
+          const toUid = typeof payload.toUid === 'string' ? payload.toUid.trim() : '';
+          if (!toUid) return;
+          liveEngine.relaySignal({
+            fromUid: identity.uid,
+            toUid,
+            event,
+            data: payload.data,
+          });
+          return;
+        }
+      } catch (err) {
+        sendWsJson(ws, 'live:error', {
+          code: 'LIVE_ACTION_FAILED',
+          message: err instanceof Error ? err.message : 'Live room action failed.',
+        });
+      }
+    });
+
+    ws.on('close', () => {
+      clearTimeout(authTimeout);
+      if (!ws.orbitUid) return;
+      const uid = ws.orbitUid;
+      const set = liveUserSockets.get(uid);
+      if (set) {
+        set.delete(ws);
+        if (set.size === 0) {
+          liveUserSockets.delete(uid);
+          liveEngine.leaveRoom(uid);
         }
       }
     });

@@ -256,7 +256,7 @@ export interface RoomSettings {
 }
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
-  maxPlayers: 8,
+  maxPlayers: 0,
   revealRolesOnEject: true,
   killCooldownSec: 22,
   discussionSec: 20,

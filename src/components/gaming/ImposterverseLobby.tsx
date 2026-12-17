@@ -78,7 +78,7 @@ export function ImposterverseLobby({
   const isHost = gameState.hostUid === currentUser.uid;
   const me = gameState.players.find((p) => p.uid === currentUser.uid);
   const allReady = gameState.players.every((p) => p.ready);
-  const canStart = isHost && gameState.players.length >= 4 && allReady;
+  const canStart = isHost && gameState.players.length >= 1 && allReady;
 
   React.useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -149,7 +149,9 @@ export function ImposterverseLobby({
             <div className="flex items-center gap-3 text-xs text-slate-400 mt-0.5">
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <Users className="w-3.5 h-3.5 text-[#E14D5F]" />
-                {gameState.players.length}/{gameState.settings.maxPlayers} Crew
+                {gameState.settings.maxPlayers > 0
+                  ? `${gameState.players.length}/${gameState.settings.maxPlayers} Crew`
+                  : `${gameState.players.length} Crew`}
               </span>
               <span className="inline-flex items-center gap-1">
                 {wsConnected ? (
@@ -159,8 +161,8 @@ export function ImposterverseLobby({
                   </>
                 ) : (
                   <>
-                    <WifiOff className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="text-amber-400">Reconnecting...</span>
+                    <WifiOff className="w-3.5 h-3.5 text-sky-400" />
+                    <span className="text-sky-400">Synced (Connecting Live...)</span>
                   </>
                 )}
               </span>
@@ -262,14 +264,14 @@ export function ImposterverseLobby({
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-300">
-                Station Manifest ({gameState.players.length}/{gameState.settings.maxPlayers})
+                Station Manifest (
+                {gameState.settings.maxPlayers > 0
+                  ? `${gameState.players.length}/${gameState.settings.maxPlayers}`
+                  : gameState.players.length}
+                )
               </h3>
               <span className="text-xs text-slate-400">
-                {gameState.players.length < 4
-                  ? `Need ${4 - gameState.players.length} more player${4 - gameState.players.length === 1 ? '' : 's'} to launch`
-                  : allReady
-                    ? 'All crew ready for launch!'
-                    : 'Waiting for crew ready status'}
+                {allReady ? 'Ready for launch!' : 'Waiting for crew ready status'}
               </span>
             </div>
 
@@ -336,7 +338,12 @@ export function ImposterverseLobby({
 
               {/* Empty waiting slots preview */}
               {Array.from({
-                length: Math.max(0, Math.min(4, gameState.settings.maxPlayers) - gameState.players.length),
+                length:
+                  gameState.settings.maxPlayers > 0
+                    ? Math.max(0, Math.min(4, gameState.settings.maxPlayers) - gameState.players.length)
+                    : gameState.players.length < 2
+                      ? 1
+                      : 0,
               }).map((_, idx) => (
                 <div
                   key={`empty-${idx}`}
@@ -434,7 +441,7 @@ export function ImposterverseLobby({
                 }`}
               >
                 <Play className="w-4 h-4" />
-                Start Match ({gameState.players.length}/4 min)
+                Start Match
               </button>
             ) : (
               <div className="min-h-[48px] flex-1 px-4 py-3 rounded-2xl bg-[#161B22] border border-slate-800 text-xs text-slate-300 flex items-center justify-center gap-2 text-center">
@@ -459,16 +466,18 @@ export function ImposterverseLobby({
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="text-slate-400 block">Max Players</span>
+                <span className="text-slate-400 block">Player Limit</span>
                 <select
                   disabled={!isHost}
                   value={gameState.settings.maxPlayers}
                   onChange={(e) => onUpdateSettings({ maxPlayers: Number(e.target.value) })}
                   className="w-full px-2.5 py-2 rounded-xl bg-[#0E1117] border border-slate-700 text-slate-100 disabled:opacity-60"
                 >
-                  {[4, 5, 6, 7, 8, 9, 10].map((n) => (
+                  <option value={0}>Unlimited</option>
+                  {[1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 30].map((n) => (
                     <option key={n} value={n} disabled={n < gameState.players.length}>
-                      {n} Players {n >= 9 ? '(2 Imposters)' : '(1 Imposter)'}
+                      {n} {n === 1 ? 'Player' : 'Players'}{' '}
+                      {n >= 14 ? '(3 Imposters)' : n >= 9 ? '(2 Imposters)' : n >= 2 ? '(1 Imposter)' : ''}
                     </option>
                   ))}
                 </select>

@@ -103,14 +103,14 @@ export function OrbitStickerBubble({ stickerId }: { stickerId?: string }) {
   const sticker = getStickerById(stickerId);
   if (!sticker) {
     return (
-      <div className="px-4 py-3 rounded-2xl bg-[#FCEAEA] text-[#C24253] text-xs font-semibold">
+      <div className="px-4 py-3 rounded-2xl bg-[#F43F8E]/15 text-[#FF7EB6] text-xs font-semibold">
         ✨ Sticker
       </div>
     );
   }
   return (
     <div
-      className="inline-flex flex-col items-center gap-1.5 px-4 py-3 rounded-2xl border border-[#EDE1E3] shadow-xs select-none"
+      className="inline-flex flex-col items-center gap-1.5 px-4 py-3 rounded-2xl border border-white/[0.1] shadow-xs select-none"
       style={{ backgroundColor: sticker.bg }}
     >
       <StickerSvgArtwork sticker={sticker} />
@@ -135,7 +135,7 @@ export function OrbitStickerPreviewTile({
     <button
       type="button"
       onClick={() => onSelect(sticker)}
-      className="p-2 rounded-xl border border-[#EDE1E3] hover:border-[#D85465] flex flex-col items-center gap-1 transition-transform active:scale-95"
+      className="p-2 rounded-xl border border-white/[0.1] hover:border-[#F43F8E] flex flex-col items-center gap-1 transition-transform active:scale-95"
       style={{ backgroundColor: sticker.bg }}
       title={sticker.label}
     >
@@ -161,7 +161,7 @@ export function OrbitGifCard({
   const gif = getGifById(gifId);
   if (!gif) {
     return (
-      <div className="px-4 py-3 rounded-xl bg-[#FCEAEA] text-[#C24253] text-xs font-semibold">
+      <div className="px-4 py-3 rounded-xl bg-[#F43F8E]/15 text-[#FF7EB6] text-xs font-semibold">
         GIF
       </div>
     );
@@ -211,7 +211,7 @@ export function OrbitGifPickerTile({
     <button
       type="button"
       onClick={() => onSelect(gif)}
-      className="text-left rounded-xl overflow-hidden border border-[#EDE1E3] hover:border-[#D85465] transition-transform active:scale-95"
+      className="text-left rounded-xl overflow-hidden border border-white/[0.1] hover:border-[#F43F8E] transition-transform active:scale-95"
       title={gif.title}
     >
       <OrbitGifCard gifId={gif.id} compact />

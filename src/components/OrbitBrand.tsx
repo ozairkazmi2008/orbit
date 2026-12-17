@@ -1,5 +1,6 @@
 import React from 'react';
 import { User as UserIcon } from 'lucide-react';
+import { resolveMediaUrl } from '../lib/validation';
 
 export function OrbitLogoMark({ size = 28 }: { size?: number }) {
   return (
@@ -11,19 +12,67 @@ export function OrbitLogoMark({ size = 28 }: { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      <circle cx="18" cy="18" r="15.5" stroke="#D85465" strokeWidth="1.5" strokeOpacity="0.26" />
+      <defs>
+        <linearGradient id="orbitLogoGrad" x1="4" y1="6" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF7BB4" />
+          <stop offset="100%" stopColor="#EC2678" />
+        </linearGradient>
+      </defs>
+      <circle cx="18" cy="18" r="15.5" stroke="#F43F8E" strokeWidth="1.4" strokeOpacity="0.28" />
       <ellipse
         cx="18"
         cy="18"
         rx="14"
         ry="7.2"
         transform="rotate(-24 18 18)"
-        stroke="#D85465"
-        strokeWidth="1.8"
+        stroke="url(#orbitLogoGrad)"
+        strokeWidth="1.9"
       />
-      <circle cx="18" cy="18" r="4.6" fill="#D85465" />
-      <circle cx="29.5" cy="12.6" r="2.3" fill="#F29F89" />
+      <circle cx="18" cy="18" r="4.6" fill="url(#orbitLogoGrad)" />
+      <circle cx="29.5" cy="12.6" r="2.3" fill="#FF9BC4" />
     </svg>
+  );
+}
+
+export function OrbitWordmark({
+  size = 'md',
+  showSwoosh = true,
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  showSwoosh?: boolean;
+}) {
+  const sizeClass =
+    size === 'lg'
+      ? 'text-4xl sm:text-5xl'
+      : size === 'sm'
+        ? 'text-xl'
+        : 'text-[26px]';
+
+  return (
+    <span className="relative inline-flex items-baseline select-none">
+      {showSwoosh && (
+        <svg
+          className="pointer-events-none absolute -top-2.5 -left-1 w-14 h-5 text-[#FF6AA8]/65"
+          viewBox="0 0 64 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M4 15C18 4 40 2 58 8"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <circle cx="26" cy="5.5" r="1.5" fill="#FF8FB8" />
+        </svg>
+      )}
+      <span className={`font-display font-extrabold tracking-tight text-white leading-none ${sizeClass}`}>
+        orbit
+      </span>
+      <span className={`font-display font-extrabold text-[#F43F8E] leading-none ${sizeClass}`}>
+        .
+      </span>
+    </span>
   );
 }
 
@@ -53,34 +102,32 @@ export function OrbitItCameraLogo({
     >
       <defs>
         <linearGradient id={gradPrimary} x1="10" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F59B8C" />
-          <stop offset="52%" stopColor="#D85465" />
-          <stop offset="100%" stopColor="#AC3446" />
+          <stop offset="0%" stopColor="#FF7EB6" />
+          <stop offset="52%" stopColor="#F43F8E" />
+          <stop offset="100%" stopColor="#B81D63" />
         </linearGradient>
         <linearGradient id={gradRingA} x1="4" y1="20" x2="60" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FBC3B6" />
-          <stop offset="50%" stopColor="#D85465" />
-          <stop offset="100%" stopColor="#C24253" stopOpacity="0.88" />
+          <stop offset="0%" stopColor="#FFB8D6" />
+          <stop offset="50%" stopColor="#F43F8E" />
+          <stop offset="100%" stopColor="#EC2678" stopOpacity="0.88" />
         </linearGradient>
         <linearGradient id={gradRingB} x1="58" y1="18" x2="6" y2="46" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFE0D6" stopOpacity="0.95" />
-          <stop offset="55%" stopColor="#E86F7E" />
-          <stop offset="100%" stopColor="#C24253" stopOpacity="0.72" />
+          <stop offset="0%" stopColor="#FFD6E7" stopOpacity="0.95" />
+          <stop offset="55%" stopColor="#FF559F" />
+          <stop offset="100%" stopColor="#D61E6D" stopOpacity="0.72" />
         </linearGradient>
         <radialGradient id={lensCore} cx="32" cy="33" r="11" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFE5DE" />
-          <stop offset="45%" stopColor="#D85465" />
-          <stop offset="100%" stopColor="#2B161B" />
+          <stop offset="0%" stopColor="#FFE4F0" />
+          <stop offset="45%" stopColor="#F43F8E" />
+          <stop offset="100%" stopColor="#140C12" />
         </radialGradient>
         <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
-          <feDropShadow dx="0" dy="2" stdDeviation="2.4" floodColor="#D85465" floodOpacity="0.32" />
+          <feDropShadow dx="0" dy="2" stdDeviation="2.6" floodColor="#F43F8E" floodOpacity="0.4" />
         </filter>
       </defs>
 
-      {/* Subtle ambient halo behind the planetary camera */}
-      <circle cx="32" cy="32" r="22" fill="#E86F7E" fillOpacity="0.11" />
+      <circle cx="32" cy="32" r="22" fill="#F43F8E" fillOpacity="0.14" />
 
-      {/* BACK LAYER: Rear half of tilted elliptical orbital rings (behind camera core) */}
       <g className={animated ? 'orbit-ring-spin' : undefined}>
         <g transform="rotate(-24 32 32)">
           <path
@@ -104,14 +151,11 @@ export function OrbitItCameraLogo({
         </g>
       </g>
 
-      {/* CENTER PLANET REPLACEMENT: Sculpted Camera Body & Lens */}
       <g filter={`url(#${glowId})`}>
-        {/* Camera top prism / viewfinder bump */}
         <path
           d="M25.2 21.5C25.9 19.7 27.1 19 29 19H35C36.9 19 38.1 19.7 38.8 21.5L40 23.5H24L25.2 21.5Z"
           fill={`url(#${gradPrimary})`}
         />
-        {/* Sculpted camera chassis */}
         <rect
           x="17"
           y="22.5"
@@ -120,29 +164,24 @@ export function OrbitItCameraLogo({
           rx="7.5"
           fill={`url(#${gradPrimary})`}
         />
-        {/* Recessed specular edge */}
         <rect
           x="18"
           y="23.5"
           width="28"
           height="19.5"
           rx="6.5"
-          stroke="#FFE5DE"
-          strokeOpacity="0.45"
+          stroke="#FFE0EE"
+          strokeOpacity="0.42"
           strokeWidth="1"
         />
-        {/* Camera flash node */}
-        <circle cx="42" cy="26.8" r="1.55" fill="#FFF7F5" />
-        {/* Planetary Camera Lens Ring */}
-        <circle cx="32" cy="33.5" r="7.4" fill="#1B1718" stroke="#FFE0D6" strokeWidth="1.7" />
+        <circle cx="42" cy="26.8" r="1.55" fill="#FFF7FA" />
+        <circle cx="32" cy="33.5" r="7.4" fill="#0B0B10" stroke="#FFD6E7" strokeWidth="1.7" />
         <circle cx="32" cy="33.5" r="5.1" fill={`url(#${lensCore})`} />
-        <circle cx="32" cy="33.5" r="2.3" fill="#1B1718" />
-        {/* Specular lens glints */}
+        <circle cx="32" cy="33.5" r="2.3" fill="#0B0B10" />
         <circle cx="29.8" cy="31.3" r="1.15" fill="#FFFFFF" fillOpacity="0.92" />
-        <circle cx="34.1" cy="35.3" r="0.65" fill="#FBC3B6" fillOpacity="0.8" />
+        <circle cx="34.1" cy="35.3" r="0.65" fill="#FFB8D6" fillOpacity="0.8" />
       </g>
 
-      {/* FRONT LAYER: Foreground arcs crossing in front of the camera core for 3D orbital depth */}
       <g className={animated ? 'orbit-ring-spin' : undefined}>
         <g transform="rotate(-24 32 32)">
           <path
@@ -151,7 +190,7 @@ export function OrbitItCameraLogo({
             strokeWidth="2.8"
             strokeLinecap="round"
           />
-          <circle cx="57.2" cy="34.3" r="2.6" fill="#FBC3B6" stroke="#D85465" strokeWidth="1" />
+          <circle cx="57.2" cy="34.3" r="2.6" fill="#FFB8D6" stroke="#F43F8E" strokeWidth="1" />
         </g>
       </g>
       <g className={animated ? 'orbit-ring-spin-reverse' : undefined}>
@@ -163,7 +202,7 @@ export function OrbitItCameraLogo({
             strokeLinecap="round"
             strokeOpacity="0.9"
           />
-          <circle cx="10.2" cy="34.2" r="1.8" fill="#F59B8C" />
+          <circle cx="10.2" cy="34.2" r="1.8" fill="#FF7EB6" />
         </g>
       </g>
     </svg>
@@ -195,27 +234,28 @@ export function OrbitAvatar({
   orbitRing = true,
   className = '',
 }: OrbitAvatarProps) {
+  const resolvedSrc = resolveMediaUrl(src || '');
   const [imgFailed, setImgFailed] = React.useState(false);
 
   React.useEffect(() => {
     setImgFailed(false);
-  }, [src]);
+  }, [resolvedSrc]);
 
-  const showImg = Boolean(src) && !imgFailed;
+  const showImg = Boolean(resolvedSrc) && !imgFailed;
 
   const ringClass = hasStoryRing
-    ? 'ring-2 ring-[#D85465] ring-offset-2 ring-offset-[#FFFDFB]'
+    ? 'ring-2 ring-[#F43F8E] ring-offset-2 ring-offset-[#09090D]'
     : orbitRing
-      ? 'ring-1 ring-[#D85465]/22 ring-offset-2 ring-offset-[#FFFDFB]'
-      : 'border border-[#EDE1E3]';
+      ? 'ring-2 ring-[#F43F8E]/55 ring-offset-2 ring-offset-[#09090D]'
+      : 'border border-white/10';
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center rounded-full shrink-0 bg-[#FDF5F6] text-[#6E6265] overflow-hidden ${SIZE_CLASSES[size]} ${ringClass} ${className}`}
+      className={`relative inline-flex items-center justify-center rounded-full shrink-0 bg-[#1B1B26] text-[#9A98A8] overflow-hidden ${SIZE_CLASSES[size]} ${ringClass} ${className}`}
     >
       {showImg ? (
         <img
-          src={src}
+          src={resolvedSrc}
           alt={name ? `${name} avatar` : 'User avatar'}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
@@ -225,10 +265,10 @@ export function OrbitAvatar({
         <UserIcon
           className={
             size === 'xl'
-              ? 'w-9 h-9 text-[#D85465]/55'
+              ? 'w-9 h-9 text-[#FF6AA8]/75'
               : size === 'lg'
-                ? 'w-6 h-6 text-[#D85465]/55'
-                : 'w-4 h-4 text-[#D85465]/55'
+                ? 'w-6 h-6 text-[#FF6AA8]/75'
+                : 'w-4 h-4 text-[#FF6AA8]/75'
           }
           strokeWidth={1.75}
         />
@@ -244,34 +284,14 @@ interface EmptyStateProps {
   action?: React.ReactNode;
 }
 
-const ILLUSTRATION_PATHS: Record<string, string> = {
-  feed: '/src/assets/images/orbit_empty_feed_1796900551685.jpg',
-  circles: '/src/assets/images/orbit_empty_circles_1796900552483.jpg',
-};
-
-export function EmptyState({ title, description, illustration, action }: EmptyStateProps) {
-  const [imgError, setImgError] = React.useState(false);
-  const src = illustration && ILLUSTRATION_PATHS[illustration];
-
+export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-6 bg-white border border-[#EDE1E3] rounded-2xl shadow-[0_2px_14px_-4px_rgba(38,22,26,0.05)]">
-      {src && !imgError ? (
-        <div className="w-44 h-32 mb-5 rounded-xl overflow-hidden border border-[#EDE1E3] bg-[#FDF5F6]">
-          <img
-            src={src}
-            alt={title}
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="w-full h-full object-cover"
-          />
-        </div>
-      ) : (
-        <div className="w-16 h-16 mb-5 rounded-full bg-[#FCEAEA] flex items-center justify-center">
-          <OrbitLogoMark size={32} />
-        </div>
-      )}
-      <h3 className="font-display text-lg font-semibold text-[#1B1718] text-balance">{title}</h3>
-      <p className="mt-1.5 text-sm text-[#6E6265] max-w-sm leading-relaxed">{description}</p>
+    <div className="flex flex-col items-center justify-center text-center py-12 px-6 bg-[#13131A] border border-white/[0.08] rounded-3xl shadow-[0_16px_40px_-16px_rgba(0,0,0,0.75)]">
+      <div className="w-16 h-16 mb-5 rounded-full bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-center">
+        <OrbitLogoMark size={32} />
+      </div>
+      <h3 className="font-display text-lg font-semibold text-white text-balance">{title}</h3>
+      <p className="mt-1.5 text-sm text-[#9A98A8] max-w-sm leading-relaxed">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

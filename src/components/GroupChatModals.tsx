@@ -26,7 +26,7 @@ import {
   toggleGroupAdmin,
   updateGroupInfo,
 } from '../lib/orbitApi';
-import { formatReadableError, VALIDATION_LIMITS } from '../lib/validation';
+import { formatReadableError, resolveMediaUrl, VALIDATION_LIMITS } from '../lib/validation';
 import type { Conversation, Message, UserPresence, UserPublic } from '../types/orbit';
 import { OrbitAvatar } from './OrbitBrand';
 
@@ -137,18 +137,18 @@ export function CreateGroupModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#1B1718]/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-5 py-4 border-b border-[#EDE1E3] flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#D85465]" />
-            <h2 className="font-display text-base font-bold text-[#1B1718]">Create Group Chat</h2>
+            <Users className="w-4 h-4 text-[#FF7EB6]" />
+            <h2 className="font-display text-base font-bold text-[#F8F8FA]">Create Group Chat</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+            className="p-1 text-[#9A98A8] hover:text-[#F8F8FA]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -156,22 +156,22 @@ export function CreateGroupModal({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
           {error && (
-            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300">
               {error}
             </div>
           )}
 
           <div className="flex items-center gap-3.5">
             <label className="relative cursor-pointer group shrink-0">
-              <div className="w-14 h-14 rounded-full bg-[#FCEAEA] border border-[#EDE1E3] overflow-hidden flex items-center justify-center">
+              <div className="w-14 h-14 rounded-full bg-[#F43F8E]/15 border border-[#F43F8E]/30 overflow-hidden flex items-center justify-center">
                 {avatarUrl ? (
-                  <img src={avatarUrl} alt="Group avatar" className="w-full h-full object-cover" />
+                  <img src={resolveMediaUrl(avatarUrl)} alt="Group avatar" className="w-full h-full object-cover" />
                 ) : (
-                  <Camera className="w-5 h-5 text-[#D85465]" />
+                  <Camera className="w-5 h-5 text-[#FF7EB6]" />
                 )}
               </div>
               {uploadingAvatar && (
-                <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full bg-black/60 flex items-center justify-center">
                   <Loader2 className="w-4 h-4 text-white animate-spin" />
                 </div>
               )}
@@ -191,7 +191,7 @@ export function CreateGroupModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Group name (e.g. Design Crew)"
-                className="w-full px-3 py-2 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-sm text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                className="w-full px-3 py-2 rounded-xl border border-white/[0.08] bg-[#181822] text-sm text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none"
               />
               <input
                 type="text"
@@ -199,33 +199,33 @@ export function CreateGroupModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Group topic or description (optional)"
-                className="w-full px-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                className="w-full px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#181822] text-xs text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none"
               />
             </div>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#1B1718]">
+              <span className="text-xs font-semibold text-[#F8F8FA]">
                 Add Members ({selectedIds.size} selected)
               </span>
-              <span className="text-[11px] text-[#6E6265]">
+              <span className="text-[11px] text-[#9A98A8]">
                 Up to {VALIDATION_LIMITS.GROUP_MEMBERS_MAX - 1} people
               </span>
             </div>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#6E6265] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[#9A98A8] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search ORBIT users..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+                className="w-full pl-8 pr-3 py-2 rounded-xl border border-white/[0.08] bg-[#181822] text-xs text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none"
               />
             </div>
-            <div className="max-h-52 overflow-y-auto divide-y divide-[#EDE1E3] border border-[#EDE1E3] rounded-xl">
+            <div className="max-h-52 overflow-y-auto divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-[#16161F]">
               {filteredUsers.length === 0 ? (
-                <p className="p-4 text-center text-xs text-[#6E6265]">
+                <p className="p-4 text-center text-xs text-[#9A98A8]">
                   No registered users found.
                 </p>
               ) : (
@@ -237,23 +237,23 @@ export function CreateGroupModal({
                       type="button"
                       onClick={() => toggleMember(u.uid)}
                       className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors ${
-                        checked ? 'bg-[#FCEAEA]/55' : 'hover:bg-[#FDF5F6]'
+                        checked ? 'bg-[#F43F8E]/15' : 'hover:bg-white/[0.04]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="xs" orbitRing={false} />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#1B1718] truncate">
+                          <p className="text-xs font-semibold text-[#F8F8FA] truncate">
                             {u.displayName}
                           </p>
-                          <p className="text-[11px] text-[#6E6265] truncate">@{u.username}</p>
+                          <p className="text-[11px] text-[#9A98A8] truncate">@{u.username}</p>
                         </div>
                       </div>
                       <span
                         className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 ${
                           checked
-                            ? 'bg-[#D85465] border-[#D85465] text-white'
-                            : 'border-[#EDE1E3] bg-white'
+                            ? 'bg-[#F43F8E] border-[#F43F8E] text-white'
+                            : 'border-white/20 bg-[#1B1B26]'
                         }`}
                       >
                         {checked && <Check className="w-3 h-3" />}
@@ -269,14 +269,14 @@ export function CreateGroupModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-[#EDE1E3] text-xs font-medium text-[#6E6265] hover:text-[#1B1718] hover:bg-[#FDF5F6]"
+              className="px-4 py-2 rounded-xl border border-white/[0.08] text-xs font-medium text-[#C6C4D2] hover:text-[#F8F8FA] hover:bg-white/[0.04]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creating || uploadingAvatar || name.trim().length < 2 || selectedIds.size === 0}
-              className="px-4 py-2 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-4 py-2 rounded-xl orbit-gradient-btn text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               Create Group
@@ -397,15 +397,15 @@ export function GroupInfoModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#1B1718]/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-5 py-4 border-b border-[#EDE1E3] flex items-center justify-between">
-          <h2 className="font-display text-base font-bold text-[#1B1718]">Group Info &amp; Members</h2>
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
+          <h2 className="font-display text-base font-bold text-[#F8F8FA]">Group Info &amp; Members</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close group info"
-            className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+            className="p-1 text-[#9A98A8] hover:text-[#F8F8FA]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -413,7 +413,7 @@ export function GroupInfoModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {error && (
-            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300">
               {error}
             </div>
           )}
@@ -428,7 +428,7 @@ export function GroupInfoModal({
                   size="md"
                 />
                 {canEditInfo && (
-                  <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#D85465] text-white flex items-center justify-center shadow-xs">
+                  <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#F43F8E] text-white flex items-center justify-center shadow-xs">
                     {uploadingAvatar ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
                     ) : (
@@ -453,7 +453,7 @@ export function GroupInfoModal({
                   maxLength={VALIDATION_LIMITS.GROUP_NAME_MAX}
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-sm font-semibold text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none disabled:opacity-70"
+                  className="w-full px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#181822] text-sm font-semibold text-[#F8F8FA] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none disabled:opacity-70"
                 />
                 <input
                   type="text"
@@ -462,7 +462,7 @@ export function GroupInfoModal({
                   value={groupDesc}
                   onChange={(e) => setGroupDesc(e.target.value)}
                   placeholder="Add a group description..."
-                  className="w-full px-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none disabled:opacity-70"
+                  className="w-full px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#181822] text-xs text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none disabled:opacity-70"
                 />
               </div>
             </div>
@@ -473,7 +473,7 @@ export function GroupInfoModal({
                   <button
                     type="submit"
                     disabled={savingInfo || groupName.trim().length < 2}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#D85465] hover:bg-[#C24253] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-3.5 py-1.5 rounded-xl orbit-gradient-btn text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
                     {savingInfo && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     Save Changes
@@ -484,12 +484,12 @@ export function GroupInfoModal({
 
           {/* Admin Permissions */}
           {isAdmin && (
-            <div className="p-3.5 rounded-xl bg-[#FDF5F6] border border-[#EDE1E3] space-y-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1B1718]">
-                <Settings2 className="w-3.5 h-3.5 text-[#D85465]" />
+            <div className="p-3.5 rounded-xl bg-[#181822] border border-white/[0.08] space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F8F8FA]">
+                <Settings2 className="w-3.5 h-3.5 text-[#FF7EB6]" />
                 <span>Admin Permissions</span>
               </div>
-              <label className="flex items-center justify-between gap-3 text-xs text-[#1B1718] cursor-pointer">
+              <label className="flex items-center justify-between gap-3 text-xs text-[#C6C4D2] cursor-pointer">
                 <span>Only admins can edit group info</span>
                 <input
                   type="checkbox"
@@ -498,10 +498,10 @@ export function GroupInfoModal({
                   onChange={(e) =>
                     void handleTogglePermission('onlyAdminsCanEditInfo', e.target.checked)
                   }
-                  className="accent-[#D85465] w-4 h-4"
+                  className="accent-[#F43F8E] w-4 h-4"
                 />
               </label>
-              <label className="flex items-center justify-between gap-3 text-xs text-[#1B1718] cursor-pointer">
+              <label className="flex items-center justify-between gap-3 text-xs text-[#C6C4D2] cursor-pointer">
                 <span>Only admins can send messages</span>
                 <input
                   type="checkbox"
@@ -510,7 +510,7 @@ export function GroupInfoModal({
                   onChange={(e) =>
                     void handleTogglePermission('onlyAdminsCanMessage', e.target.checked)
                   }
-                  className="accent-[#D85465] w-4 h-4"
+                  className="accent-[#F43F8E] w-4 h-4"
                 />
               </label>
             </div>
@@ -519,14 +519,14 @@ export function GroupInfoModal({
           {/* Members List */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#1B1718]">
+              <span className="text-xs font-semibold text-[#F8F8FA]">
                 Members ({conversation.participantIds.length})
               </span>
               {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddMembers((v) => !v)}
-                  className="px-2.5 py-1 rounded-xl bg-[#FCEAEA] hover:bg-[#D85465] text-[#C24253] hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors"
+                  className="px-2.5 py-1 rounded-xl bg-[#F43F8E]/15 hover:bg-[#F43F8E] text-[#FF7EB6] hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   Add People
@@ -535,30 +535,30 @@ export function GroupInfoModal({
             </div>
 
             {showAddMembers && isAdmin && (
-              <div className="p-3 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] space-y-2">
+              <div className="p-3 rounded-xl border border-white/[0.08] bg-[#181822] space-y-2">
                 <input
                   type="text"
                   value={addSearch}
                   onChange={(e) => setAddSearch(e.target.value)}
                   placeholder="Search registered users to add..."
-                  className="w-full px-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-white text-xs text-[#1B1718] focus:border-[#D85465] focus:outline-none"
+                  className="w-full px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#13131A] text-xs text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:border-[#F43F8E]/60 focus:outline-none"
                 />
                 <div className="max-h-36 overflow-y-auto space-y-1">
                   {nonMembers.length === 0 ? (
-                    <p className="text-[11px] text-[#6E6265] py-2 text-center">
+                    <p className="text-[11px] text-[#9A98A8] py-2 text-center">
                       No other registered users available to add.
                     </p>
                   ) : (
                     nonMembers.slice(0, 20).map((u) => (
                       <div
                         key={u.uid}
-                        className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-white border border-[#EDE1E3]"
+                        className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-[#13131A] border border-white/[0.06]"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="xs" orbitRing={false} />
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#1B1718] truncate">{u.displayName}</p>
-                            <p className="text-[10px] text-[#6E6265] truncate">@{u.username}</p>
+                            <p className="text-xs font-semibold text-[#F8F8FA] truncate">{u.displayName}</p>
+                            <p className="text-[10px] text-[#9A98A8] truncate">@{u.username}</p>
                           </div>
                         </div>
                         <button
@@ -575,7 +575,7 @@ export function GroupInfoModal({
                               setBusyAction('');
                             }
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-[#D85465] text-white text-[11px] font-medium hover:bg-[#C24253] disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-lg orbit-gradient-btn text-white text-[11px] font-semibold disabled:opacity-50"
                         >
                           Add
                         </button>
@@ -586,7 +586,7 @@ export function GroupInfoModal({
               </div>
             )}
 
-            <div className="divide-y divide-[#EDE1E3] border border-[#EDE1E3] rounded-xl">
+            <div className="divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-[#16161F]">
               {conversation.participantIds.map((memberUid) => {
                 const userObj = allUsers.find((u) => u.uid === memberUid);
                 const meta = conversation.participantMeta?.[memberUid];
@@ -615,23 +615,23 @@ export function GroupInfoModal({
                       <div className="relative shrink-0">
                         <OrbitAvatar src={avatar} name={displayName} size="xs" orbitRing={false} />
                         {isOnline && (
-                          <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#16161F]" />
                         )}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-semibold text-[#1B1718] truncate hover:text-[#C24253]">
+                          <p className="text-xs font-semibold text-[#F8F8FA] truncate hover:text-[#FF7EB6]">
                             {displayName}
                           </p>
                           {memberIsAdmin && (
-                            <span className="px-1.5 py-0.2 rounded bg-[#FCEAEA] text-[#C24253] text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0">
+                            <span className="px-1.5 py-0.2 rounded bg-[#F43F8E]/15 text-[#FF7EB6] text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0">
                               <Crown className="w-2.5 h-2.5" />
                               Admin
                             </span>
                           )}
                         </div>
                         {username && (
-                          <p className="text-[11px] text-[#6E6265] truncate">@{username}</p>
+                          <p className="text-[11px] text-[#9A98A8] truncate">@{username}</p>
                         )}
                       </div>
                     </button>
@@ -655,8 +655,8 @@ export function GroupInfoModal({
                           }}
                           className={`p-1.5 rounded-lg border text-[11px] transition-colors ${
                             memberIsAdmin
-                              ? 'border-[#D85465] bg-[#FCEAEA] text-[#C24253]'
-                              : 'border-[#EDE1E3] text-[#6E6265] hover:text-[#C24253]'
+                              ? 'border-[#F43F8E]/50 bg-[#F43F8E]/15 text-[#FF7EB6]'
+                              : 'border-white/[0.08] text-[#9A98A8] hover:text-[#FF7EB6]'
                           }`}
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
@@ -676,7 +676,7 @@ export function GroupInfoModal({
                               setBusyAction('');
                             }
                           }}
-                          className="p-1.5 rounded-lg border border-[#EDE1E3] text-[#6E6265] hover:text-red-600 hover:bg-red-50 transition-colors"
+                          className="p-1.5 rounded-lg border border-white/[0.08] text-[#9A98A8] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                         >
                           <UserMinus className="w-3.5 h-3.5" />
                         </button>
@@ -689,12 +689,12 @@ export function GroupInfoModal({
           </div>
 
           {/* Leave Group */}
-          <div className="pt-2 border-t border-[#EDE1E3]">
+          <div className="pt-2 border-t border-white/[0.08]">
             <button
               type="button"
               disabled={busyAction === 'leave'}
               onClick={() => void handleLeave()}
-              className="w-full py-2.5 px-4 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              className="w-full py-2.5 px-4 rounded-xl border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               {busyAction === 'leave' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -773,40 +773,40 @@ export function ForwardMessageModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#1B1718]/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white border border-[#EDE1E3] rounded-2xl w-full max-w-sm max-h-[80vh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-4 py-3.5 border-b border-[#EDE1E3] flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl w-full max-w-sm max-h-[80vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Forward className="w-4 h-4 text-[#D85465]" />
-            <h2 className="font-display text-sm font-bold text-[#1B1718]">Forward Message</h2>
+            <Forward className="w-4 h-4 text-[#FF7EB6]" />
+            <h2 className="font-display text-sm font-bold text-[#F8F8FA]">Forward Message</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close forward modal"
-            className="p-1 text-[#6E6265] hover:text-[#1B1718]"
+            className="p-1 text-[#9A98A8] hover:text-[#F8F8FA]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3 border-b border-[#EDE1E3]">
+        <div className="p-3 border-b border-white/[0.08]">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#6E6265] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#9A98A8] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search chats or groups..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-[#EDE1E3] bg-[#FDF5F6] text-xs text-[#1B1718] focus:bg-white focus:border-[#D85465] focus:outline-none"
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#181822] text-xs text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none"
             />
           </div>
-          {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
+          {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#EDE1E3]">
+        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
           {filteredConvs.length === 0 ? (
-            <p className="p-6 text-center text-xs text-[#6E6265]">No matching conversations.</p>
+            <p className="p-6 text-center text-xs text-[#9A98A8]">No matching conversations.</p>
           ) : (
             filteredConvs.map((conv) => {
               const isGroup = conv.type === 'group';
@@ -826,13 +826,13 @@ export function ForwardMessageModal({
                   type="button"
                   disabled={Boolean(forwardingId)}
                   onClick={() => void handleForward(conv)}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FDF5F6] text-left transition-colors disabled:opacity-50"
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.04] text-left transition-colors disabled:opacity-50"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <OrbitAvatar src={avatar} name={title} size="xs" orbitRing={false} />
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#1B1718] truncate">{title}</p>
-                      <p className="text-[11px] text-[#6E6265] truncate">
+                      <p className="text-xs font-semibold text-[#F8F8FA] truncate">{title}</p>
+                      <p className="text-[11px] text-[#9A98A8] truncate">
                         {isGroup
                           ? `${conv.participantIds.length} members`
                           : `@${peer?.username || meta?.username || 'orbit'}`}
@@ -840,9 +840,9 @@ export function ForwardMessageModal({
                     </div>
                   </div>
                   {forwardingId === conv.id ? (
-                    <Loader2 className="w-4 h-4 text-[#D85465] animate-spin shrink-0" />
+                    <Loader2 className="w-4 h-4 text-[#FF7EB6] animate-spin shrink-0" />
                   ) : (
-                    <span className="px-2.5 py-1 rounded-lg bg-[#FCEAEA] text-[#C24253] text-[11px] font-medium shrink-0">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#F43F8E]/15 text-[#FF7EB6] text-[11px] font-semibold shrink-0">
                       Send
                     </span>
                   )}
@@ -867,7 +867,7 @@ export function MediaLightboxModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1B1718]/85 backdrop-blur-xs flex flex-col items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
       onClick={onClose}
     >
       <div

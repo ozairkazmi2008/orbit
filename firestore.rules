@@ -401,8 +401,8 @@ service cloud.firestore {
 
     // USERS (Public profile, zero PII)
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn();
+      allow get: if isValidId(userId);
+      allow list: if true;
       allow create: if isVerified() &&
         isValidId(userId) &&
         isOwner(userId) &&
@@ -503,20 +503,26 @@ service cloud.firestore {
 
     // POSTS
     match /posts/{postId} {
-      allow get: if isSignedIn() && isValidId(postId) && (
+      allow get: if isValidId(postId) && (
         existing().visibility == 'public' ||
-        existing().authorId == request.auth.uid ||
-        (existing().visibility == 'followers' &&
-          exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + existing().authorId))) ||
         (existing().visibility == 'community' && existing().communityId != '' &&
-          exists(/databases/$(database)/documents/communities/$(existing().communityId)/members/$(request.auth.uid)))
+          get(/databases/$(database)/documents/communities/$(existing().communityId)).data.isPrivate == false) ||
+        (isSignedIn() && (
+          existing().authorId == request.auth.uid ||
+          (existing().visibility == 'followers' &&
+            exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + existing().authorId))) ||
+          (existing().visibility == 'community' && existing().communityId != '' &&
+            exists(/databases/$(database)/documents/communities/$(existing().communityId)/members/$(request.auth.uid)))
+        ))
       );
-      allow list: if isSignedIn() && (
-        existing().visibility == 'public' ||
-        existing().authorId == request.auth.uid ||
-        (existing().communityId != '' &&
-          exists(/databases/$(database)/documents/communities/$(existing().communityId)/members/$(request.auth.uid)))
-      );
+      allow list: if existing().visibility == 'public' ||
+        (existing().visibility == 'community' && existing().communityId != '' &&
+          get(/databases/$(database)/documents/communities/$(existing().communityId)).data.isPrivate == false) ||
+        (isSignedIn() && (
+          existing().authorId == request.auth.uid ||
+          (existing().communityId != '' &&
+            exists(/databases/$(database)/documents/communities/$(existing().communityId)/members/$(request.auth.uid)))
+        ));
       allow create: if isVerified() &&
         isValidId(postId) &&
         isValidPost(incoming(), postId) &&
@@ -571,8 +577,20 @@ service cloud.firestore {
 
       // Comments subcollection
       match /comments/{commentId} {
-        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId);
-        allow list: if isSignedIn();
+        allow get: if isValidId(postId) && isValidId(commentId) && (
+          get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public' ||
+          (get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'community' &&
+            get(/databases/$(database)/documents/posts/$(postId)).data.communityId != '' &&
+            get(/databases/$(database)/documents/communities/$(get(/databases/$(database)/documents/posts/$(postId)).data.communityId)).data.isPrivate == false) ||
+          isSignedIn()
+        );
+        allow list: if isValidId(postId) && (
+          get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public' ||
+          (get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'community' &&
+            get(/databases/$(database)/documents/posts/$(postId)).data.communityId != '' &&
+            get(/databases/$(database)/documents/communities/$(get(/databases/$(database)/documents/posts/$(postId)).data.communityId)).data.isPrivate == false) ||
+          isSignedIn()
+        );
         allow create: if isVerified() && isValidId(postId) && isValidId(commentId) &&
           isValidPostComment(incoming(), postId, commentId) &&
           incoming().authorId == request.auth.uid &&
@@ -588,8 +606,8 @@ service cloud.firestore {
 
     // FOLLOWS
     match /follows/{followId} {
-      allow get: if isSignedIn() && isValidConvId(followId);
-      allow list: if isSignedIn();
+      allow get: if isValidConvId(followId);
+      allow list: if true;
       allow create: if isVerified() &&
         isValidConvId(followId) &&
         isValidFollow(incoming(), followId) &&
@@ -602,8 +620,8 @@ service cloud.firestore {
 
     // STORIES
     match /stories/{storyId} {
-      allow get: if isSignedIn() && isValidId(storyId);
-      allow list: if isSignedIn();
+      allow get: if isValidId(storyId);
+      allow list: if true;
       allow create: if isVerified() &&
         isValidId(storyId) &&
         isValidStory(incoming(), storyId) &&
@@ -616,8 +634,8 @@ service cloud.firestore {
 
     // COMMUNITIES (Gravity Circles)
     match /communities/{communityId} {
-      allow get: if isSignedIn() && isValidId(communityId);
-      allow list: if isSignedIn();
+      allow get: if isValidId(communityId);
+      allow list: if true;
       allow create: if isVerified() &&
         isValidId(communityId) &&
         isValidCommunity(incoming(), communityId) &&
@@ -652,8 +670,14 @@ service cloud.firestore {
 
       // Community Members subcollection
       match /members/{userId} {
-        allow get: if isSignedIn() && isValidId(communityId) && isValidId(userId);
-        allow list: if isSignedIn();
+        allow get: if isValidId(communityId) && isValidId(userId) && (
+          isSignedIn() ||
+          get(/databases/$(database)/documents/communities/$(communityId)).data.isPrivate == false
+        );
+        allow list: if isValidId(communityId) && (
+          isSignedIn() ||
+          get(/databases/$(database)/documents/communities/$(communityId)).data.isPrivate == false
+        );
         allow create: if isVerified() && isValidId(communityId) && isValidId(userId) &&
           isOwner(userId) &&
           isValidCommunityMember(incoming(), communityId, userId) &&

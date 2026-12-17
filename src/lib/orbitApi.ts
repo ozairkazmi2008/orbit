@@ -548,7 +548,7 @@ export async function createPost(params: {
   const cleanMediaType = cleanMediaUrl ? params.mediaType || 'image' : 'none';
 
   if (!cleanContent && !cleanMediaUrl) {
-    throw new Error('Add text, an image, or a video before posting.');
+    throw new Error('Write a thought or message before posting.');
   }
 
   const hashtags = extractHashtags(cleanContent);
@@ -1162,8 +1162,16 @@ export async function fetchUserConversations(uid: string, maxResults = 50): Prom
     );
     const list = snap.docs.map((d) => d.data() as Conversation);
     list.sort((a, b) => {
-      const ta = a.lastMessageAt ? a.lastMessageAt.toMillis() : 0;
-      const tb = b.lastMessageAt ? b.lastMessageAt.toMillis() : 0;
+      const ta = a.lastMessageAt
+        ? a.lastMessageAt.toMillis()
+        : a.updatedAt
+          ? a.updatedAt.toMillis()
+          : Date.now();
+      const tb = b.lastMessageAt
+        ? b.lastMessageAt.toMillis()
+        : b.updatedAt
+          ? b.updatedAt.toMillis()
+          : Date.now();
       return tb - ta;
     });
     return list;
