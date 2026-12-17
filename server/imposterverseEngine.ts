@@ -582,12 +582,8 @@ export class ImposterverseEngine {
       );
     }
 
-    if (room.settings.maxPlayers > 0 && room.players.size >= room.settings.maxPlayers) {
-      throw new GameActionError(
-        'ROOM_FULL',
-        `This room is full (${room.players.size}/${room.settings.maxPlayers} players).`
-      );
-    }
+    // Room full check removed to eliminate maximum player limit
+
 
     const prevRoomId = this.userRoomMap.get(identity.uid);
     if (prevRoomId && prevRoomId !== roomId) {
@@ -874,12 +870,6 @@ export class ImposterverseEngine {
     }
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       const nextMax = Math.round(patch.maxPlayers);
-      if (nextMax > 0 && nextMax < room.players.size) {
-        throw new GameActionError(
-          'INVALID_SETTING',
-          `Cannot set max players below current player count (${room.players.size}).`
-        );
-      }
       room.settings.maxPlayers = nextMax > 0 ? nextMax : 0;
     }
     if (typeof patch.revealRolesOnEject === 'boolean') {
@@ -942,13 +932,6 @@ export class ImposterverseEngine {
     if (playerList.length < 1) {
       throw new GameActionError('NOT_ENOUGH_PLAYERS', 'At least 1 player is needed in the room.');
     }
-    const unready = playerList.filter((p) => !p.ready);
-    if (unready.length > 0) {
-      throw new GameActionError(
-        'PLAYERS_NOT_READY',
-        `Waiting for ${unready.map((p) => p.displayName).join(', ')} to mark Ready.`
-      );
-    }
 
     this.assignRolesAndSetupMatch(room, playerList);
     this.broadcastRoomState(room);
@@ -958,7 +941,7 @@ export class ImposterverseEngine {
     const count = playerList.length;
     const shuffled = shuffleSecure(playerList);
 
-    const imposterCount = count <= 1 ? 0 : count >= 14 ? 3 : count >= 9 ? 2 : 1;
+    const imposterCount = count <= 1 ? 1 : count >= 14 ? 3 : count >= 9 ? 2 : 1;
     const includeDoctor = count >= 5;
     const includeDetective = count >= 4;
 

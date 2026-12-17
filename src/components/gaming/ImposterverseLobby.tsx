@@ -77,8 +77,7 @@ export function ImposterverseLobby({
 
   const isHost = gameState.hostUid === currentUser.uid;
   const me = gameState.players.find((p) => p.uid === currentUser.uid);
-  const allReady = gameState.players.every((p) => p.ready);
-  const canStart = isHost && gameState.players.length >= 1 && allReady;
+  const canStart = isHost && gameState.players.length >= 1;
 
   React.useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -271,7 +270,7 @@ export function ImposterverseLobby({
                 )
               </h3>
               <span className="text-xs text-slate-400">
-                {allReady ? 'Ready for launch!' : 'Waiting for crew ready status'}
+                Host can launch anytime
               </span>
             </div>
 
@@ -475,7 +474,7 @@ export function ImposterverseLobby({
                 >
                   <option value={0}>Unlimited</option>
                   {[1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 30].map((n) => (
-                    <option key={n} value={n} disabled={n < gameState.players.length}>
+                    <option key={n} value={n}>
                       {n} {n === 1 ? 'Player' : 'Players'}{' '}
                       {n >= 14 ? '(3 Imposters)' : n >= 9 ? '(2 Imposters)' : n >= 2 ? '(1 Imposter)' : ''}
                     </option>
