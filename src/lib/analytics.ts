@@ -1,4 +1,5 @@
 import firebaseConfig from '../../firebase-applet-config.json';
+import { resolveApiUrl } from './validation';
 
 declare global {
   interface Window {
@@ -96,7 +97,7 @@ export async function initAnalytics(): Promise<string> {
     let id = getSyncMeasurementId();
     if (!id) {
       try {
-        const resp = await fetch('/api/analytics-config');
+        const resp = await fetch(resolveApiUrl('/api/analytics-config'));
         if (resp.ok) {
           const data = (await resp.json()) as { measurementId?: string };
           if (isValidMeasurementId(data.measurementId)) {

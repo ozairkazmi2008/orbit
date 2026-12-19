@@ -5,8 +5,27 @@ export const ORBIT_BASE_URL = 'https://orbiting.devs.surf';
 export const ORBIT_ALLOWED_DOMAINS = ['orbiting.devs.surf', 'orbit.dev', 'www.orbit.dev'] as const;
 
 export function getApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const configured = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
   return configured;
+}
+
+/** WebSocket base (ws:// or wss://, no path). Uses VITE_WS_URL, else derives from the API URL, else same origin. */
+export function getWsBaseUrl(): string {
+  const explicit = (import.meta.env.VITE_WS_URL || '').trim().replace(/\/+$/, '');
+  const source = explicit || getApiBaseUrl();
+  if (source) {
+    try {
+      const parsed = new URL(source);
+      const proto = parsed.protocol === 'https:' || parsed.protocol === 'wss:' ? 'wss:' : 'ws:';
+      return `${proto}//${parsed.host}`;
+    } catch {
+      // fall through to same origin
+    }
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}`;
 }
 
 export function resolveApiUrl(pathOrUrl: string): string {
