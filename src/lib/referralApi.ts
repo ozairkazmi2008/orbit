@@ -608,6 +608,29 @@ export async function fetchUserPublicReferralBadges(
   }
 }
 
+export async function fetchUserReferralProgress(
+  uid: string,
+  forceRefresh = false
+): Promise<{ verifiedReferrals: number; unlockedRewards: ReferralRewardKey[] }> {
+  if (!uid) return { verifiedReferrals: 0, unlockedRewards: [] };
+  const cached = publicBadgesCache.get(uid);
+  try {
+    const codeDoc = await getReferralCodeForUser(uid);
+    const verifiedReferrals =
+      typeof codeDoc?.verifiedReferrals === 'number' && Number.isFinite(codeDoc.verifiedReferrals)
+        ? Math.max(0, Math.floor(codeDoc.verifiedReferrals))
+        : 0;
+    const rewards = codeDoc?.unlockedRewards || [];
+    publicBadgesCache.set(uid, { rewards, fetchedAt: Date.now() });
+    return { verifiedReferrals, unlockedRewards: rewards };
+  } catch {
+    return {
+      verifiedReferrals: 0,
+      unlockedRewards: !forceRefresh && cached ? cached.rewards : [],
+    };
+  }
+}
+
 export function hasUnlockedReferralTheme(unlockedRewards: ReferralRewardKey[] | undefined): boolean {
   if (!unlockedRewards) return false;
   return unlockedRewards.includes('exclusive_theme');

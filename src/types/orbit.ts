@@ -3,7 +3,6 @@ import type { Timestamp } from 'firebase/firestore';
 export type OrbitView =
   | 'home'
   | 'explore'
-  | 'orbit-it'
   | 'circles'
   | 'live'
   | 'messages'

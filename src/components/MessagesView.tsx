@@ -109,7 +109,7 @@ import {
   GroupInfoModal,
   MediaLightboxModal,
 } from './GroupChatModals';
-import { EmptyState, OrbitAvatar, OrbitItCameraLogo, OrbitWordmark } from './OrbitBrand';
+import { EmptyState, OrbitAvatar, OrbitWordmark } from './OrbitBrand';
 import { SnapViewerModal } from './SnapViewerModal';
 import {
   OrbitGifCard,
@@ -2429,8 +2429,8 @@ export function MessagesView({
                                           : 'bg-[var(--bg-sidebar)] text-[var(--text-secondary)] cursor-default'
                                     }`}
                                   >
-                                    <div className="shrink-0">
-                                      <OrbitItCameraLogo size={32} animated={canOpen} />
+                                    <div className="shrink-0 w-8 h-8 rounded-lg bg-[var(--accent-tint)] flex items-center justify-center">
+                                      <Camera className="w-4 h-4 text-[var(--accent-soft)]" />
                                     </div>
                                     <div className="min-w-0 flex-1">
                                       <p className="text-xs font-bold flex items-center gap-1">

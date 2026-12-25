@@ -7,6 +7,7 @@ import {
   Heart,
   Home,
   Image as ImageIcon,
+  Lock,
   MessageCircle,
   Monitor,
   PenSquare,
@@ -52,6 +53,8 @@ interface ThemeLivePreviewModalProps {
   colorsOverride?: Partial<ThemeColors>;
   styleOverride?: Partial<ThemeStyleOptions>;
   isActive: boolean;
+  isLocked?: boolean;
+  lockLabel?: string;
   onApply: () => void;
   onClose: () => void;
 }
@@ -61,6 +64,8 @@ export function ThemeLivePreviewModal({
   colorsOverride,
   styleOverride,
   isActive,
+  isLocked = false,
+  lockLabel,
   onApply,
   onClose,
 }: ThemeLivePreviewModalProps) {
@@ -151,14 +156,22 @@ export function ThemeLivePreviewModal({
               type="button"
               onClick={onApply}
               className="px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-transform active:scale-95"
-              style={{
-                background: String(scopedVars['--gradient-primary' as keyof React.CSSProperties] || theme.colors.buttonPrimary),
-                color: String(scopedVars['--button-primary-text' as keyof React.CSSProperties] || '#FFFFFF'),
-                boxShadow: String(scopedVars['--button-shadow' as keyof React.CSSProperties] || 'none'),
-              }}
+              style={
+                isLocked
+                  ? {
+                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                      color: '#FCD34D',
+                      border: '1px solid rgba(251, 191, 36, 0.35)',
+                    }
+                  : {
+                      background: String(scopedVars['--gradient-primary' as keyof React.CSSProperties] || theme.colors.buttonPrimary),
+                      color: String(scopedVars['--button-primary-text' as keyof React.CSSProperties] || '#FFFFFF'),
+                      boxShadow: String(scopedVars['--button-shadow' as keyof React.CSSProperties] || 'none'),
+                    }
+              }
             >
-              <Check className="w-3.5 h-3.5" />
-              {isActive ? 'Currently Active' : 'Apply Theme'}
+              {isLocked ? <Lock className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+              {isActive ? 'Currently Active' : isLocked ? (lockLabel || 'Locked') : 'Apply Theme'}
             </button>
 
             <button

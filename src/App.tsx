@@ -18,7 +18,6 @@ import {
   Home,
   Loader2,
   MessageCircle,
-  Orbit,
   Plus,
   Radio,
   Search,
@@ -69,11 +68,9 @@ import { NotificationsView } from './components/NotificationsView';
 import {
   EmptyState,
   OrbitAvatar,
-  OrbitItCameraLogo,
   OrbitLogoMark,
   OrbitWordmark,
 } from './components/OrbitBrand';
-import { OrbitItView } from './components/OrbitItView';
 import { PostCard } from './components/PostCard';
 import { PostComposer } from './components/PostComposer';
 import { ProfileSetupWizard } from './components/ProfileSetupWizard';
@@ -750,7 +747,6 @@ function OrbitShell() {
     const routeMap: Record<OrbitView, { path: string; title: string }> = {
       home: { path: '/home', title: 'ORBIT — Home' },
       explore: { path: '/discover', title: 'ORBIT — Discover' },
-      'orbit-it': { path: '/orbit-it', title: 'ORBIT — ORBIT IT' },
       circles: {
         path: selectedCommunityId ? `/circles/${selectedCommunityId}` : '/circles',
         title: 'ORBIT — Communities',
@@ -875,7 +871,6 @@ function OrbitShell() {
     badge?: number;
   }> = [
     { id: 'home', label: 'Public Feed', icon: Home },
-    { id: 'orbit-it', label: 'ORBIT IT', icon: Orbit },
     { id: 'invite', label: 'Invite & Earn', icon: Gift },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -908,18 +903,6 @@ function OrbitShell() {
         </button>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Open ORBIT IT"
-            onClick={() => setView('orbit-it')}
-            className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
-              view === 'orbit-it'
-                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
-                : 'border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)]'
-            }`}
-          >
-            <OrbitItCameraLogo size={22} animated={false} />
-          </button>
           <button
             type="button"
             aria-label="Share a thought"
@@ -1044,14 +1027,8 @@ function OrbitShell() {
                     }`}
                   >
                     <span className="inline-flex items-center gap-2.5">
-                      {item.id === 'orbit-it' ? (
-                        <OrbitItCameraLogo size={20} animated />
-                      ) : (
-                        <Icon className="w-4 h-4 shrink-0" />
-                      )}
-                      <span className={item.id === 'orbit-it' ? 'font-display font-bold tracking-tight' : ''}>
-                        {item.label}
-                      </span>
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
                     </span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
                       <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent-primary)] text-[var(--button-primary-text)] text-[10px] font-bold tabular-nums">
@@ -1098,7 +1075,6 @@ function OrbitShell() {
         <main
           className={
             view === 'messages' ||
-            view === 'orbit-it' ||
             view === 'gaming' ||
             view === 'live' ||
             view === 'settings' ||
@@ -1266,46 +1242,6 @@ function OrbitShell() {
             />
           )}
 
-          {view === 'orbit-it' &&
-            (isGuestActive ? (
-              <EmptyState
-                title="ORBIT IT requires an account"
-                description="Sign in or create an ORBIT account to capture and send private snaps to your friends."
-                action={
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleGoToSignIn}
-                      className="px-4 py-2.5 rounded-xl orbit-gradient-btn text-white text-sm font-medium transition-colors"
-                    >
-                      Sign in / Create Account
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setView('messages')}
-                      className="px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-sm font-medium text-[var(--text-primary)]"
-                    >
-                      Back to Messages
-                    </button>
-                  </div>
-                }
-              />
-            ) : (
-              <OrbitItView
-                currentUser={currentUser}
-                allUsers={allUsers}
-                followingIds={followingIds}
-                blockedUserIds={blockedUserIds}
-                conversations={conversations}
-                onOpenConversation={(conv) => {
-                  setPendingConversation(conv);
-                  setSelectedConversationId(conv.id);
-                  setView('messages');
-                }}
-                onBackHome={() => setView('messages')}
-              />
-            ))}
-
           {view === 'circles' && (
             <GravityCirclesView
               currentUser={currentUser}
@@ -1471,13 +1407,13 @@ function OrbitShell() {
               mutedUserIds={mutedUserIds}
               isGuest={isGuestActive}
               onExitGuest={handleGoToSignIn}
+              onOpenInvite={() => setView('invite')}
             />
           )}
         </main>
 
         {/* Right Discovery Sidebar (Desktop) */}
         {view !== 'messages' &&
-          view !== 'orbit-it' &&
           view !== 'gaming' &&
           view !== 'live' &&
           view !== 'settings' &&

@@ -16,6 +16,7 @@ interface SettingsViewProps {
   mutedUserIds: Set<string>;
   isGuest?: boolean;
   onExitGuest?: () => void;
+  onOpenInvite?: () => void;
 }
 
 export function SettingsView({
@@ -27,6 +28,7 @@ export function SettingsView({
   mutedUserIds,
   isGuest,
   onExitGuest,
+  onOpenInvite,
 }: SettingsViewProps) {
   const [section, setSection] = React.useState<'appearance' | 'privacy'>('appearance');
   const [isPrivateAccount, setIsPrivateAccount] = React.useState(currentUser.isPrivate);
@@ -120,7 +122,7 @@ export function SettingsView({
     return (
       <div className="space-y-5">
         {sectionSwitcher}
-        <ThemeStudio />
+        <ThemeStudio onOpenInvite={onOpenInvite} />
       </div>
     );
   }

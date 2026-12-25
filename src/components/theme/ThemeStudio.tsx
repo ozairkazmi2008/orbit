@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   Eye,
+  Gift,
   Lock,
   Monitor,
   Moon,
@@ -19,23 +20,25 @@ import {
   Upload,
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
-import { fetchUserPublicReferralBadges, hasUnlockedReferralTheme } from '../../lib/referralApi';
+import { fetchUserReferralProgress } from '../../lib/referralApi';
 import { useTheme } from '../../lib/ThemeContext';
 import {
   getReadableTextOn,
+  isThemeUnlocked,
   THEME_CATEGORIES,
   type ThemeCategory,
   type ThemeColors,
   type ThemeDefinition,
   type ThemeStyleOptions,
 } from '../../lib/themeEngine';
+import type { ReferralRewardKey } from '../../types/orbit';
 import { ThemeCustomizerPanel } from './ThemeCustomizerPanel';
 import { ThemeLivePreviewModal } from './ThemeLivePreviewModal';
 import { ThemeMiniPreview } from './ThemeMiniPreview';
 
 type StudioTab = 'explore' | 'customizer' | 'my-themes' | 'smart';
 
-export function ThemeStudio() {
+export function ThemeStudio({ onOpenInvite }: { onOpenInvite?: () => void } = {}) {
   const {
     builtInThemes,
     customThemes,
@@ -70,23 +73,51 @@ export function ThemeStudio() {
     styleOverride?: Partial<ThemeStyleOptions>;
   } | null>(null);
   const [toast, setToast] = React.useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  const [unlockedReferralTheme, setUnlockedReferralTheme] = React.useState(false);
+  const [referralProgress, setReferralProgress] = React.useState<{
+    loaded: boolean;
+    verifiedReferrals: number;
+    unlockedRewards: ReferralRewardKey[];
+  }>({ loaded: false, verifiedReferrals: 0, unlockedRewards: [] });
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
     const uid = auth.currentUser?.uid;
     if (!uid || auth.currentUser?.isAnonymous) {
-      setUnlockedReferralTheme(false);
+      setReferralProgress({ loaded: true, verifiedReferrals: 0, unlockedRewards: [] });
       return;
     }
     let active = true;
-    void fetchUserPublicReferralBadges(uid, true).then((rewards) => {
-      if (active) setUnlockedReferralTheme(hasUnlockedReferralTheme(rewards));
+    void fetchUserReferralProgress(uid, true).then((progress) => {
+      if (active) {
+        setReferralProgress({
+          loaded: true,
+          verifiedReferrals: progress.verifiedReferrals,
+          unlockedRewards: progress.unlockedRewards,
+        });
+      }
     });
     return () => {
       active = false;
     };
   }, []);
+
+  const checkUnlocked = React.useCallback(
+    (theme: ThemeDefinition) =>
+      isThemeUnlocked(
+        theme,
+        referralProgress.verifiedReferrals,
+        referralProgress.unlockedRewards
+      ),
+    [referralProgress.verifiedReferrals, referralProgress.unlockedRewards]
+  );
+
+  // If a locked built-in theme is currently selected (e.g. account switch/sign-out), fall back safely
+  React.useEffect(() => {
+    if (!referralProgress.loaded) return;
+    if (activeTheme.isBuiltIn && !checkUnlocked(activeTheme)) {
+      selectTheme('default', true);
+    }
+  }, [referralProgress.loaded, activeTheme, checkUnlocked, selectTheme]);
 
   const showToast = (text: string, kind: 'success' | 'error' = 'success') => {
     setToast({ kind, text });
@@ -152,8 +183,23 @@ export function ThemeStudio() {
     reader.readAsText(file);
   };
 
-  const darkThemes = allThemes.filter((t) => t.isDark);
-  const lightThemes = allThemes.filter((t) => !t.isDark);
+  const unlockedThemes = React.useMemo(
+    () => allThemes.filter((t) => checkUnlocked(t)),
+    [allThemes, checkUnlocked]
+  );
+  const unlockedBuiltInCount = React.useMemo(
+    () => builtInThemes.filter((t) => checkUnlocked(t)).length,
+    [builtInThemes, checkUnlocked]
+  );
+  const darkThemes = unlockedThemes.filter((t) => t.isDark);
+  const lightThemes = unlockedThemes.filter((t) => !t.isDark);
+
+  const getLockMessage = (theme: ThemeDefinition): string => {
+    const req = theme.unlockRequirement;
+    if (!req) return `Locked theme: ${theme.name}.`;
+    const remaining = Math.max(1, req.milestone - referralProgress.verifiedReferrals);
+    return `Invite ${remaining} more verified friend${remaining === 1 ? '' : 's'} in Invite & Earn to unlock ${theme.name}.`;
+  };
 
   return (
     <div className="theme-studio-shell rounded-[26px] p-4 sm:p-6 space-y-6 orbit-fade-up overflow-hidden">
@@ -176,6 +222,26 @@ export function ThemeStudio() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-200 inline-flex items-center gap-2 whitespace-nowrap">
+            <Lock className="w-3.5 h-3.5 text-amber-300" />
+            <span className="font-semibold tabular-nums">
+              {unlockedBuiltInCount}/{builtInThemes.length} Unlocked
+            </span>
+            <span className="text-amber-300/70">·</span>
+            <span className="tabular-nums text-amber-100/90">
+              {referralProgress.verifiedReferrals} invite{referralProgress.verifiedReferrals === 1 ? '' : 's'}
+            </span>
+          </div>
+          {onOpenInvite && (
+            <button
+              type="button"
+              onClick={onOpenInvite}
+              className="px-3.5 py-2 rounded-xl orbit-gradient-btn text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-transform active:scale-95"
+            >
+              <Gift className="w-3.5 h-3.5" />
+              Invite Friends
+            </button>
+          )}
           <input
             ref={importInputRef}
             type="file"
@@ -392,19 +458,18 @@ export function ThemeStudio() {
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredThemes.map((theme) => {
                 const isSelected = activeTheme.id === theme.id;
-                const isLocked = Boolean(
-                  theme.unlockRequirement?.type === 'referral' && !unlockedReferralTheme
-                );
+                const isLocked = !checkUnlocked(theme);
                 return (
                   <ThemeCard
                     key={theme.id}
                     theme={theme}
                     isActive={isSelected}
                     isLocked={isLocked}
+                    verifiedReferrals={referralProgress.verifiedReferrals}
                     onPreview={() => setPreviewTarget({ theme })}
                     onApply={() => {
                       if (isLocked) {
-                        showToast('Invite 5 verified friends in Invite & Earn to unlock Celestial Crown.', 'error');
+                        showToast(getLockMessage(theme), 'error');
                         return;
                       }
                       selectTheme(theme.id, true);
@@ -412,7 +477,7 @@ export function ThemeStudio() {
                     }}
                     onDuplicate={() => {
                       if (isLocked) {
-                        showToast('Unlock Celestial Crown by inviting 5 verified friends first.', 'error');
+                        showToast(getLockMessage(theme), 'error');
                         return;
                       }
                       const copy = duplicateTheme(theme.id);
@@ -675,7 +740,7 @@ export function ThemeStudio() {
                     onChange={(e) => updateSmartSettings({ scheduleDayThemeId: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#0C0E16] border border-white/10 text-xs text-white"
                   >
-                    {allThemes.map((t) => (
+                    {unlockedThemes.map((t) => (
                       <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
                   </select>
@@ -687,7 +752,7 @@ export function ThemeStudio() {
                     onChange={(e) => updateSmartSettings({ scheduleNightThemeId: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#0C0E16] border border-white/10 text-xs text-white"
                   >
-                    {allThemes.map((t) => (
+                    {unlockedThemes.map((t) => (
                       <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
                   </select>
@@ -786,31 +851,40 @@ export function ThemeStudio() {
       </div>
 
       {/* Cinematic Live Preview Modal */}
-      {previewTarget && (
-        <ThemeLivePreviewModal
-          theme={previewTarget.theme}
-          colorsOverride={previewTarget.colorsOverride}
-          styleOverride={previewTarget.styleOverride}
-          isActive={activeTheme.id === previewTarget.theme.id && !previewTarget.colorsOverride}
-          onApply={() => {
-            if (previewTarget.colorsOverride) {
-              Object.entries(previewTarget.colorsOverride).forEach(([k, v]) => {
-                if (typeof v === 'string') setColorOverride(k as keyof ThemeColors, v);
-              });
-              if (previewTarget.styleOverride) {
-                Object.entries(previewTarget.styleOverride).forEach(([k, v]) => {
-                  setStyleOverride(k as keyof ThemeStyleOptions, v as ThemeStyleOptions[keyof ThemeStyleOptions]);
-                });
+      {previewTarget && (() => {
+        const previewLocked = !checkUnlocked(previewTarget.theme);
+        return (
+          <ThemeLivePreviewModal
+            theme={previewTarget.theme}
+            colorsOverride={previewTarget.colorsOverride}
+            styleOverride={previewTarget.styleOverride}
+            isActive={activeTheme.id === previewTarget.theme.id && !previewTarget.colorsOverride}
+            isLocked={previewLocked}
+            lockLabel={previewTarget.theme.unlockRequirement?.label || 'Locked'}
+            onApply={() => {
+              if (previewLocked) {
+                showToast(getLockMessage(previewTarget.theme), 'error');
+                return;
               }
-            } else {
-              selectTheme(previewTarget.theme.id, true);
-            }
-            showToast(`Applied "${previewTarget.theme.name}".`);
-            setPreviewTarget(null);
-          }}
-          onClose={() => setPreviewTarget(null)}
-        />
-      )}
+              if (previewTarget.colorsOverride) {
+                Object.entries(previewTarget.colorsOverride).forEach(([k, v]) => {
+                  if (typeof v === 'string') setColorOverride(k as keyof ThemeColors, v);
+                });
+                if (previewTarget.styleOverride) {
+                  Object.entries(previewTarget.styleOverride).forEach(([k, v]) => {
+                    setStyleOverride(k as keyof ThemeStyleOptions, v as ThemeStyleOptions[keyof ThemeStyleOptions]);
+                  });
+                }
+              } else {
+                selectTheme(previewTarget.theme.id, true);
+              }
+              showToast(`Applied "${previewTarget.theme.name}".`);
+              setPreviewTarget(null);
+            }}
+            onClose={() => setPreviewTarget(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -819,6 +893,7 @@ function ThemeCard({
   theme,
   isActive,
   isLocked = false,
+  verifiedReferrals = 0,
   onPreview,
   onApply,
   onDuplicate,
@@ -829,6 +904,7 @@ function ThemeCard({
   theme: ThemeDefinition;
   isActive: boolean;
   isLocked?: boolean;
+  verifiedReferrals?: number;
   onPreview: () => void;
   onApply: () => void;
   onDuplicate: () => void;
@@ -836,6 +912,11 @@ function ThemeCard({
   onExport?: () => void;
   onDelete?: () => void;
 }) {
+  const req = theme.unlockRequirement;
+  const milestone = req?.milestone || 0;
+  const progressPct =
+    milestone > 0 ? Math.min(100, Math.round((verifiedReferrals / milestone) * 100)) : 100;
+
   return (
     <article
       className={`theme-studio-card rounded-2xl overflow-hidden flex flex-col ${
@@ -843,7 +924,9 @@ function ThemeCard({
       }`}
     >
       <div className="relative">
-        <ThemeMiniPreview theme={theme} compact />
+        <div className={isLocked ? 'opacity-80' : undefined}>
+          <ThemeMiniPreview theme={theme} compact />
+        </div>
         {isActive && (
           <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/75 border border-white/20 text-[10px] font-semibold text-white inline-flex items-center gap-1">
             <Check className="w-3 h-3 text-emerald-400" />
@@ -851,14 +934,14 @@ function ThemeCard({
           </div>
         )}
         {!isActive && isLocked && (
-          <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/80 border border-amber-400/40 text-[10px] font-semibold text-amber-300 inline-flex items-center gap-1">
+          <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/85 border border-amber-400/45 text-[10px] font-semibold text-amber-300 inline-flex items-center gap-1">
             <Lock className="w-3 h-3" />
-            {theme.unlockRequirement?.label || 'Locked'}
+            {req?.label || 'Locked'}
           </div>
         )}
-        {!isActive && !isLocked && theme.unlockRequirement && (
+        {!isActive && !isLocked && req && (
           <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-purple-950/90 border border-purple-400/45 text-[10px] font-semibold text-purple-200 inline-flex items-center gap-1">
-            Unlocked Reward
+            Unlocked · {req.badgeLabel || 'Reward'}
           </div>
         )}
       </div>
@@ -875,6 +958,26 @@ function ThemeCard({
             {theme.description}
           </p>
         </div>
+
+        {/* Invite Unlock Progress Bar for Locked Themes */}
+        {isLocked && req && (
+          <div className="rounded-xl p-2.5 bg-amber-500/[0.07] border border-amber-400/20 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[10px]">
+              <span className="font-semibold text-amber-300 truncate">
+                {req.badgeLabel ? `${req.badgeLabel} target` : 'Invite target'}
+              </span>
+              <span className="font-semibold text-amber-100 tabular-nums shrink-0">
+                {Math.min(verifiedReferrals, milestone)}/{milestone} invites
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-400 to-rose-400 transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Swatches */}
         <div className="flex items-center gap-1.5">
