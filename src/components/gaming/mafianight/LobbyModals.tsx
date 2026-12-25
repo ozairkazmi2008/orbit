@@ -576,7 +576,7 @@ export function LobbyScreen({
               </span>
               {!isHost && <span className="text-[11px] text-[#7c7974]">Host sets</span>}
             </div>
-            <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <label className="space-y-1">
                 <span className="text-[#a6a29a] block">Match</span>
                 <select
@@ -618,6 +618,25 @@ export function LobbyScreen({
                   className="w-full px-2 py-1.5 rounded-lg bg-[#0c0c0f] border border-white/15 text-[#f3efe6] disabled:opacity-60"
                 >
                   {[20, 30, 40, 60].map((s) => (
+                    <option key={s} value={s}>
+                      {s}s
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#ff8fa3] block">Elim CD</span>
+                <select
+                  disabled={!isHost}
+                  value={room.settings.eliminationCooldownSec ?? 30}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      eliminationCooldownSec: Number(e.target.value) as 20 | 30 | 45 | 50,
+                    })
+                  }
+                  className="w-full px-2 py-1.5 rounded-lg bg-[#0c0c0f] border border-[#ff7d93]/35 text-[#f3efe6] disabled:opacity-60"
+                >
+                  {[20, 30, 45, 50].map((s) => (
                     <option key={s} value={s}>
                       {s}s
                     </option>
@@ -766,7 +785,7 @@ export function HowToPlayModal({ onClose }: { onClose: () => void }) {
                 <strong className="text-[#e0be76]">Victor Black (Permanent Chairman):</strong> Permanent Chairman of the Canada Organisation and Chairman of Circles. Fixed throughout every match — can never become Resistance or Independent, and can NEVER be eliminated by Resistance or Independents.
               </li>
               <li>
-                <strong className="text-[#f3efe6]">The Circle:</strong> Ordinary Circle members complete organisational tasks, investigate whispers, and detain suspected Resistance operatives.
+                <strong className="text-[#f3efe6]">The Circle:</strong> Ordinary Circle members complete organisational tasks, investigate discovered bodies, and discuss suspicions during Council Meetings to vote out Resistance operatives.
               </li>
               <li>
                 <strong className="text-[#d96c7e]">The Resistance:</strong> Operatives can eliminate ordinary members AND other Resistance members, recruit Independents, and unlock the Archive exposure — but can NEVER eliminate Victor Black.
@@ -778,10 +797,10 @@ export function HowToPlayModal({ onClose }: { onClose: () => void }) {
           </div>
           <div>
             <h3 className="font-mafia-display text-base text-[#e0be76] mb-1">
-              03. Negotiation, Recruitment &amp; Betrayal
+              03. Discussion, Bodies &amp; Council Voting
             </h3>
             <p>
-              Use private messages to strike deals, share intel, or bluff. If a Circle member detains a Resistance operative, the captive chooses to remain loyal or defect by exposing their partner.
+              Use private messages, regular chat, and Council Meetings to share suspicions and vote out suspects. When an eliminated body is discovered inside the estate, any active guest nearby can report it to call an emergency meeting immediately.
             </p>
           </div>
           <div>
@@ -794,6 +813,8 @@ export function HowToPlayModal({ onClose }: { onClose: () => void }) {
                 <span className="font-mono text-[#e0be76]">WASD</span> Move or Ride Bicycle ·{' '}
                 <span className="font-mono text-[#e0be76]">Mouse Drag / Scroll</span> Camera &amp; Zoom ·{' '}
                 <span className="font-mono text-[#e0be76]">E</span> Interact / Get On &amp; Off Bicycle ·{' '}
+                <span className="font-mono text-[#e0be76]">K</span> Eliminate (when in range) ·{' '}
+                <span className="font-mono text-[#e0be76]">R</span> Report Body ·{' '}
                 <span className="font-mono text-[#e0be76]">Space</span> Brake ·{' '}
                 <span className="font-mono text-[#e0be76]">Shift</span> Sprint / Boost.
               </li>

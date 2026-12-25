@@ -28,6 +28,7 @@ import type {
   BathroomTargetId,
   BicycleSyncState,
   DoorState,
+  EliminatedBodyInfo,
   Faction,
   GamePhase,
   GardenLayoutPresetId,
@@ -139,6 +140,8 @@ interface ActorState {
   targetYaw: number;
   anim: AnimationState;
   seedOffset: number;
+  deathProgress: number;
+  reportedBody: boolean;
 }
 
 export const CINEMATIC_SCENES: Array<{ duration: number; from: [number, number, number]; to: [number, number, number]; lookAt: [number, number, number]; title: string; subtitle: string }> = [
@@ -1079,6 +1082,8 @@ export class MansionEngine {
       targetYaw: this.localYaw,
       anim: 'idle',
       seedOffset: 0,
+      deathProgress: 0,
+      reportedBody: false,
     });
     this.snapCameraToPlayer();
     this.setCameraMode('gameplay');
@@ -1191,7 +1196,8 @@ export class MansionEngine {
     bicycle?: BicycleSyncState,
     kitchen?: KitchenState,
     garden?: GardenState,
-    bathroom?: BathroomState
+    bathroom?: BathroomState,
+    eliminatedBodies?: EliminatedBodyInfo[]
   ): void {
     this.soloMode = false;
     this.selfId = selfId;
@@ -1201,6 +1207,7 @@ export class MansionEngine {
     if (garden) this.syncGardenState(garden);
     this.missionInteractableIds = new Set(missionInteractableIds);
     this.knownFactions = new Map(knownPlayers.map((k) => [k.playerId, k.faction]));
+    const bodyMap = new Map((eliminatedBodies ?? []).map((b) => [b.playerId, b]));
 
     // Update doors & closed-door collision set
     this.mansion.updateDoors(doors);
@@ -1209,7 +1216,7 @@ export class MansionEngine {
     // Sync camera mode to game phase
     if (phase === 'cinematic_intro') {
       if (this.cameraMode !== 'cinematic') this.setCameraMode('cinematic');
-    } else if (phase === 'meeting' || phase === 'capture_event') {
+    } else if (phase === 'meeting') {
       this.setCameraMode('meeting');
     } else if (phase === 'playing' || phase === 'role_reveal') {
       this.setCameraMode('gameplay');
@@ -1252,6 +1259,8 @@ export class MansionEngine {
           targetYaw: p.transform.yaw,
           anim: p.status === 'eliminated' ? 'eliminated' : p.transform.anim,
           seedOffset: idx * 0.65,
+          deathProgress: p.status === 'eliminated' ? 1 : 0,
+          reportedBody: bodyMap.get(p.id)?.reported ?? false,
         };
         this.actors.set(p.id, actor);
         if (isSelf) {
@@ -1265,13 +1274,14 @@ export class MansionEngine {
             this.snapCameraToPlayer();
           }
         }
-      } else if (!isSelf) {
+      } else if (!isSelf && p.status !== 'eliminated') {
         actor.targetX = p.transform.x;
         actor.targetY = p.transform.y;
         actor.targetZ = p.transform.z;
         actor.targetYaw = p.transform.yaw;
       }
 
+      const bodyInfo = bodyMap.get(p.id);
       if (phase === 'meeting' && p.status !== 'eliminated') {
         const seat = COUNCIL_SEATS[idx % COUNCIL_SEATS.length];
         actor.currentX = seat.x;
@@ -1281,14 +1291,37 @@ export class MansionEngine {
         actor.targetZ = seat.z;
         actor.targetYaw = seat.yaw;
         actor.anim = 'sitting';
+        actor.deathProgress = 0;
+        actor.reportedBody = false;
       } else if (p.status === 'eliminated') {
+        if (actor.anim !== 'eliminated') {
+          // Newly eliminated: trigger natural fall animation from standing pose
+          actor.deathProgress = 0;
+        }
         actor.anim = 'eliminated';
-      } else if (!isSelf) {
-        actor.anim = p.transform.anim;
+        actor.reportedBody = bodyInfo?.reported ?? false;
+        if (bodyInfo) {
+          actor.currentX = bodyInfo.x;
+          actor.currentY = bodyInfo.y;
+          actor.currentZ = bodyInfo.z;
+          actor.currentYaw = bodyInfo.yaw;
+          actor.targetX = bodyInfo.x;
+          actor.targetY = bodyInfo.y;
+          actor.targetZ = bodyInfo.z;
+          actor.targetYaw = bodyInfo.yaw;
+        }
+      } else {
+        actor.deathProgress = 0;
+        actor.reportedBody = false;
+        if (!isSelf) {
+          actor.anim = p.transform.anim;
+        }
       }
 
       const knownFaction = this.knownFactions.get(p.id) ?? null;
-      setRigIntelHighlight(actor.rig, knownFaction, isSelf);
+      if (actor.anim !== 'eliminated') {
+        setRigIntelHighlight(actor.rig, knownFaction, isSelf);
+      }
     });
   }
 
@@ -2091,9 +2124,11 @@ export class MansionEngine {
         ? this.bicycleServerSync.riderId
         : null;
 
-    // Animate all character rigs (hide standing rig while riding the bicycle)
+    // Animate all character rigs (keep fallen bodies visible, hide standing rig only while riding bicycle)
     this.actors.forEach((actor) => {
-      if (actor.id !== this.selfId) {
+      if (actor.anim === 'eliminated') {
+        actor.deathProgress = Math.min(1, actor.deathProgress + dt * 1.15);
+      } else if (actor.id !== this.selfId) {
         actor.currentX = THREE.MathUtils.damp(actor.currentX, actor.targetX, 10, dt);
         actor.currentY = THREE.MathUtils.damp(actor.currentY, actor.targetY, 10, dt);
         actor.currentZ = THREE.MathUtils.damp(actor.currentZ, actor.targetZ, 10, dt);
@@ -2102,8 +2137,17 @@ export class MansionEngine {
       }
       actor.rig.root.position.set(actor.currentX, actor.currentY, actor.currentZ);
       actor.rig.root.rotation.y = actor.currentYaw;
-      animateCharacterRig(actor.rig, actor.anim, this.elapsed, actor.seedOffset);
-      actor.rig.root.visible = !(activeRiderId && actor.id === activeRiderId);
+      animateCharacterRig(
+        actor.rig,
+        actor.anim,
+        this.elapsed,
+        actor.seedOffset,
+        actor.deathProgress,
+        actor.reportedBody
+      );
+      if (actor.anim !== 'eliminated') {
+        actor.rig.root.visible = !(activeRiderId && actor.id === activeRiderId);
+      }
     });
 
     if (this.showcaseGroup.visible) {

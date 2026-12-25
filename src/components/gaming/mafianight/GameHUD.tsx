@@ -19,6 +19,7 @@ import {
   Send,
   Settings,
   ShowerHead,
+  Skull,
   Sprout,
   Users,
   UtensilsCrossed,
@@ -28,16 +29,18 @@ import {
   Zap,
 } from 'lucide-react';
 import { ROOM_BY_ID } from '../../../../shared/mafiaNight/mansionLayout';
-import type {
-  ChatChannel,
-  ChatMessage,
-  GardenLayoutPresetId,
-  GardenState,
-  GardenTimeOfDay,
-  NegotiationTopic,
-  PrivateKnowledgeState,
-  RoomId,
-  RoomPublicState,
+import {
+  BODY_REPORT_RANGE_CLIENT,
+  ELIMINATION_RANGE_CLIENT,
+  type ChatChannel,
+  type ChatMessage,
+  type GardenLayoutPresetId,
+  type GardenState,
+  type GardenTimeOfDay,
+  type NegotiationTopic,
+  type PrivateKnowledgeState,
+  type RoomId,
+  type RoomPublicState,
 } from '../../../../shared/mafiaNight/types';
 import type {
   BathroomActivity,
@@ -155,12 +158,12 @@ export function GameHUD({
   onInteract,
   onToggleRide,
   onCallMeeting,
+  onReportBody,
   onSendChat,
   onCompleteMission,
   onInviteRecruit,
   onEliminateRefuser,
   onEliminatePlayer,
-  onInitiateCapture,
   onConfess,
   onMobileMove,
   onBicycleTouchInput,
@@ -210,12 +213,12 @@ export function GameHUD({
   onInteract: () => void;
   onToggleRide: () => void;
   onCallMeeting: (reason: string) => void;
+  onReportBody: (reportedPlayerId: string, bodyName: string) => void;
   onSendChat: (channel: ChatChannel, text: string, recipientId?: string, topic?: NegotiationTopic) => void;
   onCompleteMission: (missionId: string) => void;
   onInviteRecruit: (targetId: string, message: string) => void;
   onEliminateRefuser: (targetId: string) => void;
   onEliminatePlayer: (targetId: string) => void;
-  onInitiateCapture: (targetId: string) => void;
   onConfess: (recipientId?: string) => void;
   onMobileMove: (x: number, y: number, sprint: boolean) => void;
   onBicycleTouchInput: (patch: BicycleTouchInput) => void;
@@ -320,25 +323,96 @@ export function GameHUD({
         : 132;
 
   useEffect(() => {
-    if (activeDrawer !== 'guests' || !privateState?.eliminationCooldownEndsAt) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    const endsAt = privateState?.eliminationCooldownEndsAt ?? 0;
+    if (!endsAt) return;
+    setNowMs(Date.now());
+    if (endsAt <= Date.now()) return;
+    const id = window.setInterval(() => {
+      const t = Date.now();
+      setNowMs(t);
+      if (t >= endsAt) {
+        window.clearInterval(id);
+      }
+    }, 250);
     return () => clearInterval(id);
-  }, [activeDrawer, privateState?.eliminationCooldownEndsAt]);
+  }, [privateState?.eliminationCooldownEndsAt]);
 
   const zone = ROOM_BY_ID[currentRoomId];
   const mins = room ? Math.floor(room.matchTimerRemainingSec / 60) : 0;
   const secs = room ? room.matchTimerRemainingSec % 60 : 0;
+  const selfPlayer = room?.players.find((p) => p.id === selfId);
+  const selfIsAlive = !selfPlayer || selfPlayer.status === 'active';
   const isIndependent = privateState?.faction === 'independent';
   const isResistance = privateState?.faction === 'resistance';
-  const isCircle = privateState?.faction === 'circle';
   const isChairman = Boolean(privateState?.isChairman);
   const isRecruitedIndependent = Boolean(privateState?.isRecruitedIndependent);
-  const canEliminate = Boolean(privateState?.canEliminate);
+  const canEliminate = Boolean(!soloMode && selfIsAlive && privateState?.canEliminate);
   const eliminationCooldownSec = Math.max(
     0,
     Math.ceil(((privateState?.eliminationCooldownEndsAt ?? 0) - nowMs) / 1000)
   );
+  const configuredCooldownSec = room?.settings.eliminationCooldownSec ?? 30;
   const showMissionsTab = !soloMode && !isIndependent && (privateState?.missions.length ?? 0) > 0;
+
+  // Closest eligible active non-self non-Chairman player within elimination range
+  const nearbyEliminateTarget = (() => {
+    if (!canEliminate || !room) return null;
+    let best: { id: string; name: string; distance: number } | null = null;
+    for (const p of room.players) {
+      if (p.id === selfId || p.status !== 'active' || p.isChairman) continue;
+      const dist = Math.hypot(p.transform.x - playerPose.x, p.transform.z - playerPose.z);
+      if (dist <= ELIMINATION_RANGE_CLIENT && (!best || dist < best.distance)) {
+        best = { id: p.id, name: p.name, distance: dist };
+      }
+    }
+    return best;
+  })();
+
+  // Closest unreported eliminated body within discovery/report range
+  const nearbyBodyTarget = (() => {
+    if (soloMode || !selfIsAlive || !room?.eliminatedBodies?.length) return null;
+    let best: { playerId: string; playerName: string; distance: number } | null = null;
+    for (const body of room.eliminatedBodies) {
+      if (body.reported) continue;
+      const dist = Math.hypot(body.x - playerPose.x, body.z - playerPose.z);
+      if (dist <= BODY_REPORT_RANGE_CLIENT && (!best || dist < best.distance)) {
+        best = { playerId: body.playerId, playerName: body.playerName, distance: dist };
+      }
+    }
+    return best;
+  })();
+
+  const canTriggerEliminate = Boolean(
+    canEliminate && nearbyEliminateTarget && eliminationCooldownSec === 0 && !gardenEditMode
+  );
+  const canTriggerReportBody = Boolean(nearbyBodyTarget && !gardenEditMode);
+
+  const handleEliminateNearby = useCallback(() => {
+    if (!canTriggerEliminate || !nearbyEliminateTarget) return;
+    onEliminatePlayer(nearbyEliminateTarget.id);
+  }, [canTriggerEliminate, nearbyEliminateTarget, onEliminatePlayer]);
+
+  const handleReportNearbyBody = useCallback(() => {
+    if (!canTriggerReportBody || !nearbyBodyTarget) return;
+    onReportBody(nearbyBodyTarget.playerId, nearbyBodyTarget.playerName);
+  }, [canTriggerReportBody, nearbyBodyTarget, onReportBody]);
+
+  // Unified PC keyboard bindings: K = Eliminate nearby target, R = Report nearby body
+  useEffect(() => {
+    if (soloMode || gardenEditMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'KeyK') {
+        handleEliminateNearby();
+      } else if (e.code === 'KeyR') {
+        handleReportNearbyBody();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [soloMode, gardenEditMode, handleEliminateNearby, handleReportNearbyBody]);
 
   const missionInteractableIds = new Set(
     privateState?.missions.filter((m) => m.status === 'available').map((m) => m.interactableId) ?? []
@@ -977,16 +1051,27 @@ export function GameHUD({
                             <span className="min-h-[36px] px-3 py-1.5 text-[11px] border border-[#c9a255]/40 bg-[#c9a255]/10 text-[#e0be76] rounded-lg inline-flex items-center">
                               Protected (Chairman)
                             </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={eliminationCooldownSec > 0}
-                              onClick={() => onEliminatePlayer(p.id)}
-                              className="min-h-[36px] px-3 py-1.5 text-xs bg-[#7c2635] hover:bg-[#a8394c] disabled:bg-[#2a1d24] disabled:text-[#a88a91] border border-[#ff7d93]/60 text-[#fff2f4] font-semibold rounded-lg"
-                            >
-                              {eliminationCooldownSec > 0 ? `Eliminate (${eliminationCooldownSec}s)` : 'Eliminate'}
-                            </button>
-                          )
+                          ) : (() => {
+                            const dist = Math.hypot(
+                              p.transform.x - playerPose.x,
+                              p.transform.z - playerPose.z
+                            );
+                            const inRange = dist <= ELIMINATION_RANGE_CLIENT;
+                            return (
+                              <button
+                                type="button"
+                                disabled={eliminationCooldownSec > 0 || !inRange}
+                                onClick={() => onEliminatePlayer(p.id)}
+                                className="min-h-[36px] px-3 py-1.5 text-xs bg-[#7c2635] hover:bg-[#a8394c] disabled:bg-[#2a1d24] disabled:text-[#a88a91] border border-[#ff7d93]/60 text-[#fff2f4] font-semibold rounded-lg"
+                              >
+                                {eliminationCooldownSec > 0
+                                  ? `Eliminate (${eliminationCooldownSec}s)`
+                                  : inRange
+                                    ? 'Eliminate'
+                                    : 'Move Closer'}
+                              </button>
+                            );
+                          })()
                         )}
                         {isResistance && !p.isChairman && known?.faction === 'independent' && !refusedOffer && (
                           <button
@@ -1009,15 +1094,6 @@ export function GameHUD({
                               Silence Refuser
                             </button>
                           )}
-                        {isCircle && !p.isChairman && (
-                          <button
-                            type="button"
-                            onClick={() => onInitiateCapture(p.id)}
-                            className="min-h-[36px] px-3 py-1.5 text-xs border border-[#f0be62]/60 text-[#f0be62] rounded-lg"
-                          >
-                            Detain Suspect
-                          </button>
-                        )}
                       </div>
                     )}
                   </div>
@@ -1166,6 +1242,64 @@ export function GameHUD({
                   </button>
                 )}
 
+                {/* Mobile Report Body & Eliminate Buttons (thumb-friendly, clear cooldown) */}
+                {(canTriggerReportBody || canEliminate) && (
+                  <div className="flex items-center justify-end gap-2">
+                    {canTriggerReportBody && nearbyBodyTarget && (
+                      <button
+                        type="button"
+                        onClick={handleReportNearbyBody}
+                        className="min-h-[54px] px-4 py-2 rounded-2xl bg-gradient-to-br from-[#f59e0b] to-[#c2410c] border-2 border-[#fff0c2] text-[#fff8e6] font-extrabold text-xs shadow-[0_0_24px_rgba(245,158,11,0.48)] inline-flex items-center gap-2 active:scale-95 transition-transform"
+                        aria-label={`Report ${nearbyBodyTarget.playerName}'s body`}
+                      >
+                        <OctagonAlert size={19} />
+                        <span className="flex flex-col items-start leading-tight">
+                          <span>REPORT</span>
+                          <span className="text-[10px] font-semibold opacity-90 max-w-[92px] truncate">
+                            {nearbyBodyTarget.playerName}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    {canEliminate && (
+                      <button
+                        type="button"
+                        onClick={handleEliminateNearby}
+                        disabled={!canTriggerEliminate}
+                        className={`min-h-[60px] min-w-[104px] px-4 py-2 rounded-2xl border-2 font-extrabold text-xs shadow-2xl inline-flex items-center justify-center gap-2 transition-all active:scale-95 ${
+                          canTriggerEliminate
+                            ? 'bg-gradient-to-br from-[#dc2626] to-[#881337] border-[#ffd0d6] text-white shadow-[0_0_28px_rgba(220,38,38,0.58)]'
+                            : 'bg-[#1a1419]/88 border-[#7c3543]/55 text-[#bda0a6] cursor-not-allowed'
+                        }`}
+                        aria-label={
+                          eliminationCooldownSec > 0
+                            ? `Eliminate recharging, ${eliminationCooldownSec} seconds remaining`
+                            : nearbyEliminateTarget
+                              ? `Eliminate ${nearbyEliminateTarget.name}`
+                              : 'Eliminate unavailable — move closer to a guest'
+                        }
+                      >
+                        <Skull size={19} />
+                        <span className="flex flex-col items-start leading-tight">
+                          <span>
+                            {eliminationCooldownSec > 0
+                              ? `${eliminationCooldownSec}s`
+                              : 'ELIMINATE'}
+                          </span>
+                          <span className="text-[10px] font-semibold opacity-85 max-w-[90px] truncate">
+                            {eliminationCooldownSec > 0
+                              ? `CD ${configuredCooldownSec}s`
+                              : nearbyEliminateTarget
+                                ? nearbyEliminateTarget.name
+                                : 'No target'}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex items-end gap-2.5 sm:gap-3">
                   <button
                     type="button"
@@ -1275,14 +1409,72 @@ export function GameHUD({
                   <strong className="text-[#f0be62]">Wheel</strong> Zoom ·{' '}
                   <strong className="text-[#f0be62]">Shift</strong> Sprint ·{' '}
                   <strong className="text-[#f0be62]">E</strong> Interact / Ride
+                  {canEliminate && (
+                    <>
+                      {' · '}
+                      <strong className="text-[#ff7d93]">K</strong> Eliminate
+                    </>
+                  )}
+                  {!soloMode && (
+                    <>
+                      {' · '}
+                      <strong className="text-[#fbbf24]">R</strong> Report Body
+                    </>
+                  )}
                 </span>
               )}
             </div>
           </div>
 
-          {/* Bottom-Right Quick Ride / Get Off / Exit Bathroom Indicator when available */}
-          {(rideStatus.isRiding || rideStatus.canRide || bathroomActivity !== 'none') && (
-            <div className="fixed bottom-5 right-5 z-10 pointer-events-auto">
+          {/* Bottom-Right Quick Actions: Report Body, Eliminate (K), Ride / Exit Bathroom */}
+          {(canTriggerReportBody || canEliminate || rideStatus.isRiding || rideStatus.canRide || bathroomActivity !== 'none') && (
+            <div className="fixed bottom-5 right-5 z-10 pointer-events-auto flex flex-col items-end gap-2">
+              {canTriggerReportBody && nearbyBodyTarget && (
+                <button
+                  type="button"
+                  onClick={handleReportNearbyBody}
+                  className="min-h-[48px] px-4 py-2 rounded-2xl border-2 border-[#fff0c2] bg-gradient-to-r from-[#f59e0b] to-[#c2410c] text-[#fff8e6] font-extrabold text-xs shadow-[0_0_24px_rgba(245,158,11,0.45)] inline-flex items-center gap-2.5 transition-transform active:scale-95"
+                >
+                  <span className="px-1.5 py-0.5 rounded bg-black/30 text-[11px] font-mono">R</span>
+                  <OctagonAlert size={16} />
+                  <span>Report {nearbyBodyTarget.playerName}</span>
+                </button>
+              )}
+
+              {canEliminate && (
+                <button
+                  type="button"
+                  onClick={handleEliminateNearby}
+                  disabled={!canTriggerEliminate}
+                  className={`min-h-[52px] min-w-[172px] px-4 py-2.5 rounded-2xl border-2 font-extrabold text-xs shadow-2xl inline-flex items-center justify-between gap-3 transition-all active:scale-95 ${
+                    canTriggerEliminate
+                      ? 'bg-gradient-to-r from-[#dc2626] to-[#881337] border-[#ffd0d6] text-white shadow-[0_0_26px_rgba(220,38,38,0.55)] hover:brightness-110'
+                      : 'bg-[#1a1419]/90 border-[#7c3543]/55 text-[#c7a9af] cursor-not-allowed'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Skull size={17} className="shrink-0" />
+                    <span className="flex flex-col items-start leading-tight min-w-0">
+                      <span>
+                        {eliminationCooldownSec > 0
+                          ? `ELIMINATE (${eliminationCooldownSec}s)`
+                          : 'ELIMINATE'}
+                      </span>
+                      <span className="text-[10px] font-semibold opacity-85 truncate max-w-[110px]">
+                        {eliminationCooldownSec > 0
+                          ? `Cooldown · ${configuredCooldownSec}s`
+                          : nearbyEliminateTarget
+                            ? nearbyEliminateTarget.name
+                            : 'Move closer'}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-black/35 border border-white/20 text-[11px] font-mono shrink-0">
+                    K
+                  </span>
+                </button>
+              )}
+
               {bathroomActivity !== 'none' ? (
                 <button
                   type="button"
@@ -1292,7 +1484,7 @@ export function GameHUD({
                   <LogOut size={16} />
                   <span>{bathroomActivity === 'tub' ? 'Exit Bathtub (E)' : 'Exit Shower (E)'}</span>
                 </button>
-              ) : (
+              ) : (rideStatus.isRiding || rideStatus.canRide) ? (
                 <button
                   type="button"
                   onClick={onToggleRide}
@@ -1305,7 +1497,7 @@ export function GameHUD({
                   {rideStatus.isRiding ? <LogOut size={16} /> : <Bike size={18} />}
                   <span>{rideStatus.isRiding ? 'Get Off (E)' : 'Ride Bicycle (E)'}</span>
                 </button>
-              )}
+              ) : null}
             </div>
           )}
         </>

@@ -28,7 +28,6 @@ import type { UserPublic } from '../../../types/orbit';
 import { CircleEmblem } from './CircleEmblem';
 import { GameHUD } from './GameHUD';
 import {
-  CaptureModal,
   EliminationOverlay,
   MatchEndScreen,
   MeetingModal,
@@ -151,7 +150,8 @@ export function MafiaNightRoot({
         nextRoom.bicycle,
         nextRoom.kitchen,
         nextRoom.garden,
-        nextRoom.bathroom
+        nextRoom.bathroom,
+        nextRoom.eliminatedBodies
       );
     },
     []
@@ -189,9 +189,6 @@ export function MafiaNightRoot({
           setRoom((prev) => {
             if (prev?.phase !== 'meeting' && msg.room.phase === 'meeting') {
               audioRef.current?.playMeetingGong();
-            }
-            if (prev?.phase !== 'capture_event' && msg.room.phase === 'capture_event') {
-              audioRef.current?.playCaptureAlert();
             }
             if (prev?.phase !== 'ended' && msg.room.phase === 'ended') {
               audioRef.current?.playVictory(true);
@@ -720,7 +717,7 @@ export function MafiaNightRoot({
       )}
 
       {/* MAIN GAMEPLAY HUD */}
-      {(soloMode || (room && (room.phase === 'playing' || room.phase === 'capture_event'))) && (
+      {(soloMode || (room && room.phase === 'playing')) && (
         <GameHUD
           room={room}
           selfId={selfId}
@@ -741,6 +738,13 @@ export function MafiaNightRoot({
           onInteract={handleInteract}
           onToggleRide={handleToggleRide}
           onCallMeeting={(reason) => wsRef.current?.send({ type: 'meeting:call', reason })}
+          onReportBody={(reportedPlayerId, bodyName) =>
+            wsRef.current?.send({
+              type: 'meeting:call',
+              reason: `Discovered ${bodyName}'s body inside the estate.`,
+              reportedPlayerId,
+            })
+          }
           onSendChat={(channel: ChatChannel, text: string, recipientId?: string, topic?: NegotiationTopic) =>
             wsRef.current?.send({ type: 'chat:send', channel, text, recipientId, topic })
           }
@@ -755,9 +759,6 @@ export function MafiaNightRoot({
           }
           onEliminatePlayer={(targetPlayerId) =>
             wsRef.current?.send({ type: 'player:eliminate', targetPlayerId })
-          }
-          onInitiateCapture={(targetPlayerId) =>
-            wsRef.current?.send({ type: 'capture:initiate', targetPlayerId })
           }
           onConfess={(recipientId) =>
             wsRef.current?.send({ type: 'player:confess_faction', recipientId })
@@ -804,21 +805,6 @@ export function MafiaNightRoot({
           offer={privateState.incomingRecruitment}
           onRespond={(offerId, accept) =>
             wsRef.current?.send({ type: 'recruitment:respond', offerId, accept })
-          }
-        />
-      )}
-
-      {/* CAPTURE & BETRAYAL */}
-      {room?.phase === 'capture_event' && privateState && (
-        <CaptureModal
-          room={room}
-          privateState={privateState}
-          selfId={selfId}
-          onCaptiveChoice={(eventId, choice) =>
-            wsRef.current?.send({ type: 'capture:respond', eventId, choice })
-          }
-          onCircleVote={(eventId, decision) =>
-            wsRef.current?.send({ type: 'capture:circle_vote', eventId, decision })
           }
         />
       )}

@@ -22,42 +22,46 @@ import {
   resolveCircleAABBCollision,
 } from '../shared/mafiaNight/mansionLayout.ts';
 import { MANSION_BICYCLE_SPAWN } from '../shared/mafiaNight/bicyclePath.ts';
-import type {
-  AnimationState,
-  BathroomState,
-  BathroomTargetId,
-  BicycleSyncState,
-  CaptureEventPublicView,
-  ChatChannel,
-  ChatMessage,
-  DoorState,
-  Faction,
-  FullClientSnapshot,
-  GamePhase,
-  GardenLayoutPresetId,
-  GardenPlacedItem,
-  GardenSavedDesign,
-  GardenState,
-  GardenTimeOfDay,
-  KitchenState,
-  KitchenTargetId,
-  MatchEventLogItem,
-  MatchResult,
-  MeetingState,
-  MissionDefinition,
-  MissionStatus,
-  NegotiationTopic,
-  PlayerMissionState,
-  PlayerStatus,
-  PlayerTransform,
-  PrivateKnowledgeState,
-  PublicPlayerState,
-  PublicRoomSummary,
-  RecruitmentOffer,
-  RevealedPlayerResult,
-  RoomPublicState,
-  RoomSettings,
-  RoomVisibility,
+import {
+  BODY_REPORT_RANGE_SERVER,
+  ELIMINATION_COOLDOWN_OPTIONS,
+  ELIMINATION_RANGE_SERVER,
+  type AnimationState,
+  type BathroomState,
+  type BathroomTargetId,
+  type BicycleSyncState,
+  type ChatChannel,
+  type ChatMessage,
+  type DoorState,
+  type EliminatedBodyInfo,
+  type EliminationCooldownSec,
+  type Faction,
+  type FullClientSnapshot,
+  type GamePhase,
+  type GardenLayoutPresetId,
+  type GardenPlacedItem,
+  type GardenSavedDesign,
+  type GardenState,
+  type GardenTimeOfDay,
+  type KitchenState,
+  type KitchenTargetId,
+  type MatchEventLogItem,
+  type MatchResult,
+  type MeetingState,
+  type MissionDefinition,
+  type MissionStatus,
+  type NegotiationTopic,
+  type PlayerMissionState,
+  type PlayerStatus,
+  type PlayerTransform,
+  type PrivateKnowledgeState,
+  type PublicPlayerState,
+  type PublicRoomSummary,
+  type RecruitmentOffer,
+  type RevealedPlayerResult,
+  type RoomPublicState,
+  type RoomSettings,
+  type RoomVisibility,
 } from '../shared/mafiaNight/types.ts';
 
 export const REQUIRED_PLAYERS = 10;
@@ -69,7 +73,7 @@ const EMPTY_LOBBY_TTL_MS = 5 * 60_000;
 const EMPTY_MATCH_TTL_MS = 10 * 60_000;
 
 export const VICTOR_BLACK_CHARACTER_ID = 'victor_black';
-const ELIMINATION_COOLDOWN_MS = 22_000;
+const DEFAULT_ELIMINATION_COOLDOWN_SEC: EliminationCooldownSec = 30;
 
 export interface InternalPlayer {
   id: string;
@@ -106,7 +110,6 @@ export interface InternalPlayer {
         | 'confession';
     }
   >;
-  captureCooldownUntil: number;
   eliminationCooldownUntil: number;
   lastMoveAt: number;
   lastChatAt: number;
@@ -125,17 +128,6 @@ export interface InternalMissionRuntime {
   completedByName?: string;
 }
 
-export interface InternalCaptureEvent {
-  id: string;
-  capturedPlayerId: string;
-  capturedPlayerName: string;
-  stage: 'awaiting_captive' | 'awaiting_circle' | 'resolved';
-  offeredDefection: boolean;
-  revealedPartnerId?: string;
-  revealedPartnerName?: string;
-  circleVotes: Record<string, 'accept' | 'conditional' | 'reject'>;
-  expiresAt: number;
-}
 
 export interface InternalMeeting {
   id: string;
@@ -181,7 +173,7 @@ export interface InternalRoom {
   resistanceMissions: Map<string, InternalMissionRuntime>;
   resistanceEliminationCharges: number;
   recruitmentOffers: Map<string, RecruitmentOffer>;
-  activeCapture: InternalCaptureEvent | null;
+  eliminatedBodies: Map<string, EliminatedBodyInfo>;
   meeting: InternalMeeting | null;
   meetingCooldownUntil: number;
   messages: ChatMessage[];
@@ -325,7 +317,7 @@ export class MafiaNightEngine {
       resistanceMissions: new Map(),
       resistanceEliminationCharges: 1,
       recruitmentOffers: new Map(),
-      activeCapture: null,
+      eliminatedBodies: new Map(),
       meeting: null,
       meetingCooldownUntil: 0,
       messages: [],
@@ -336,6 +328,7 @@ export class MafiaNightEngine {
         matchDurationMin: 18,
         meetingDiscussionSec: 60,
         meetingVotingSec: 40,
+        eliminationCooldownSec: DEFAULT_ELIMINATION_COOLDOWN_SEC,
       },
       roleRevealEndsAt: null,
       introEndsAt: null,
@@ -446,7 +439,6 @@ export class MafiaNightEngine {
       assignedMissionIds: [],
       missionsCompletedCount: 0,
       knownPlayers: new Map(),
-      captureCooldownUntil: 0,
       eliminationCooldownUntil: 0,
       lastMoveAt: 0,
       lastChatAt: 0,
@@ -557,6 +549,17 @@ export class MafiaNightEngine {
     }
     if (typeof patch.meetingVotingSec === 'number' && Number.isFinite(patch.meetingVotingSec)) {
       room.settings.meetingVotingSec = Math.max(15, Math.min(90, Math.round(patch.meetingVotingSec)));
+    }
+    if (patch.eliminationCooldownSec !== undefined) {
+      const candidate = Number(patch.eliminationCooldownSec);
+      if (!(ELIMINATION_COOLDOWN_OPTIONS as readonly number[]).includes(candidate)) {
+        return {
+          ok: false,
+          code: 'INVALID_SETTING',
+          message: `Elimination cooldown must be one of ${ELIMINATION_COOLDOWN_OPTIONS.join(', ')} seconds.`,
+        };
+      }
+      room.settings.eliminationCooldownSec = candidate as EliminationCooldownSec;
     }
     return { ok: true, value: undefined };
   }
@@ -670,7 +673,7 @@ export class MafiaNightEngine {
     );
     room.resistanceEliminationCharges = 1;
     room.recruitmentOffers = new Map();
-    room.activeCapture = null;
+    room.eliminatedBodies.clear();
     room.meeting = null;
     room.messages = [];
     room.publicEvents = [];
@@ -741,7 +744,6 @@ export class MafiaNightEngine {
       const sp = SPAWN_POINTS[idx % SPAWN_POINTS.length];
       p.transform = { x: sp.x, y: 0, z: sp.z, yaw: sp.yaw, anim: 'idle' };
       p.seatIndex = null;
-      p.captureCooldownUntil = 0;
       p.eliminationCooldownUntil = 0;
       p.skippedIntro = false;
     });
@@ -785,7 +787,7 @@ export class MafiaNightEngine {
     room.phase = 'lobby';
     room.result = null;
     room.meeting = null;
-    room.activeCapture = null;
+    room.eliminatedBodies.clear();
     room.matchStartedAt = null;
     room.matchEndsAt = null;
     this.clearBicycleRider(room);
@@ -1853,12 +1855,21 @@ export class MafiaNightEngine {
       };
     }
 
+    if (room.eliminatedBodies.has(target.id)) {
+      return { ok: false, code: 'INVALID_STATUS', message: 'This guest has already been eliminated.' };
+    }
+    const distance = Math.hypot(caller.transform.x - target.transform.x, caller.transform.z - target.transform.z);
+    if (distance > ELIMINATION_RANGE_SERVER) {
+      return { ok: false, code: 'OUT_OF_RANGE', message: 'Move closer to your target to eliminate them.' };
+    }
+
     const now = Date.now();
     if (caller.eliminationCooldownUntil > now) {
       const wait = Math.ceil((caller.eliminationCooldownUntil - now) / 1000);
       return { ok: false, code: 'COOLDOWN', message: `Elimination power recharging (${wait}s).` };
     }
-    caller.eliminationCooldownUntil = now + ELIMINATION_COOLDOWN_MS;
+    const cooldownMs = room.settings.eliminationCooldownSec * 1000;
+    caller.eliminationCooldownUntil = now + cooldownMs;
 
     if (room.bicycleRiderId === target.id) {
       this.clearBicycleRider(room);
@@ -1876,6 +1887,17 @@ export class MafiaNightEngine {
 
     target.status = 'eliminated';
     target.transform.anim = 'eliminated';
+    room.eliminatedBodies.set(target.id, {
+      playerId: target.id,
+      playerName: target.name,
+      characterId: target.characterId,
+      x: target.transform.x,
+      y: target.transform.y,
+      z: target.transform.z,
+      yaw: target.transform.yaw,
+      eliminatedAt: now,
+      reported: false,
+    });
     this.addPublicEvent(room, 'elimination', `${target.name} was eliminated inside Blackwood Manor.`);
     this.addSecretEvent(
       room,
@@ -1929,173 +1951,29 @@ export class MafiaNightEngine {
     this.clearPlayerBathroomOccupancy(room, targetPlayerId);
     target.status = 'eliminated';
     target.transform.anim = 'eliminated';
+    room.eliminatedBodies.set(target.id, {
+      playerId: target.id,
+      playerName: target.name,
+      characterId: target.characterId,
+      x: target.transform.x,
+      y: target.transform.y,
+      z: target.transform.z,
+      yaw: target.transform.yaw,
+      eliminatedAt: Date.now(),
+      reported: false,
+    });
     this.addPublicEvent(room, 'elimination', `${target.name} was quietly escorted from the Blackwood estate.`);
     this.addSecretEvent(room, 'elimination', `Resistance spent elimination charge on refusing Independent ${target.name}.`);
     this.checkVictory(room);
     return { ok: true, value: { targetName: target.name } };
   }
 
-  initiateCapture(
+  callMeeting(
     room: InternalRoom,
     callerId: string,
-    targetPlayerId: string
-  ): GameResult<{ triggered: boolean; event?: InternalCaptureEvent }> {
-    if (room.phase !== 'playing') return { ok: false, code: 'WRONG_PHASE', message: 'Capture events occur during exploration.' };
-    const caller = room.players.get(callerId);
-    const target = room.players.get(targetPlayerId);
-    if (!caller || !target || caller.id === target.id) {
-      return { ok: false, code: 'INVALID_TARGET', message: 'Select another active guest.' };
-    }
-    if (caller.status !== 'active' || target.status !== 'active') {
-      return { ok: false, code: 'INVALID_STATUS', message: 'Target must be active.' };
-    }
-    if (caller.faction !== 'circle') {
-      return { ok: false, code: 'UNAUTHORIZED', message: 'Only Circle members can issue a detention order.' };
-    }
-    const now = Date.now();
-    if (caller.captureCooldownUntil > now) {
-      const wait = Math.ceil((caller.captureCooldownUntil - now) / 1000);
-      return { ok: false, code: 'COOLDOWN', message: `Detention authority recharging (${wait}s).` };
-    }
-    caller.captureCooldownUntil = now + 90_000;
-
-    if (target.faction !== 'resistance') {
-      return { ok: true, value: { triggered: false } };
-    }
-
-    if (room.bicycleRiderId === target.id) {
-      this.clearBicycleRider(room);
-    }
-    this.clearPlayerBathroomOccupancy(room, target.id);
-    target.status = 'captured';
-    const otherRes = [...room.players.values()].find(
-      (p) => p.id !== target.id && p.faction === 'resistance' && p.status === 'active'
-    );
-    const capture: InternalCaptureEvent = {
-      id: randomId('cap_'),
-      capturedPlayerId: target.id,
-      capturedPlayerName: target.name,
-      stage: 'awaiting_captive',
-      offeredDefection: false,
-      revealedPartnerId: otherRes?.id,
-      revealedPartnerName: otherRes?.name,
-      circleVotes: {},
-      expiresAt: now + 45_000,
-    };
-    room.activeCapture = capture;
-    room.phase = 'capture_event';
-    this.addPublicEvent(room, 'capture', `${target.name} has been detained for an urgent Circle inquiry.`);
-    this.addSecretEvent(room, 'capture', `${caller.name} captured Resistance member ${target.name}.`);
-    return { ok: true, value: { triggered: true, event: capture } };
-  }
-
-  respondCapture(
-    room: InternalRoom,
-    playerId: string,
-    eventId: string,
-    choice: 'loyal' | 'defect'
-  ): GameResult<InternalCaptureEvent> {
-    const cap = room.activeCapture;
-    if (!cap || cap.id !== eventId || cap.stage !== 'awaiting_captive') {
-      return { ok: false, code: 'INVALID_EVENT', message: 'No active capture choice awaiting your response.' };
-    }
-    if (cap.capturedPlayerId !== playerId) {
-      return { ok: false, code: 'UNAUTHORIZED', message: 'Only the detained guest may make this decision.' };
-    }
-    cap.offeredDefection = choice === 'defect';
-    cap.stage = 'awaiting_circle';
-    cap.expiresAt = Date.now() + 45_000;
-
-    if (cap.offeredDefection && cap.revealedPartnerId) {
-      for (const p of room.players.values()) {
-        if (p.faction === 'circle' && p.status === 'active') {
-          p.knownPlayers.set(cap.revealedPartnerId, {
-            faction: 'resistance',
-            reason: 'defector_intel',
-          });
-        }
-      }
-      this.addSecretEvent(
-        room,
-        'defection',
-        `${cap.capturedPlayerName} offered to defect and privately exposed ${cap.revealedPartnerName ?? 'their partner'} to The Circle.`
-      );
-    } else {
-      this.addSecretEvent(room, 'capture', `${cap.capturedPlayerName} refused to betray the Resistance.`);
-    }
-    return { ok: true, value: cap };
-  }
-
-  voteCaptureDecision(
-    room: InternalRoom,
-    voterId: string,
-    eventId: string,
-    decision: 'accept' | 'conditional' | 'reject'
-  ): GameResult<{ resolved: boolean; outcome?: 'accept' | 'conditional' | 'reject' }> {
-    const cap = room.activeCapture;
-    if (!cap || cap.id !== eventId || cap.stage !== 'awaiting_circle') {
-      return { ok: false, code: 'INVALID_EVENT', message: 'Capture decision is not open for Circle voting.' };
-    }
-    const voter = room.players.get(voterId);
-    if (!voter || voter.faction !== 'circle' || voter.status !== 'active') {
-      return { ok: false, code: 'UNAUTHORIZED', message: 'Only active Circle members may decide the detainee’s fate.' };
-    }
-    cap.circleVotes[voterId] = decision;
-    const eligibleCircle = [...room.players.values()].filter((p) => p.faction === 'circle' && p.status === 'active');
-    if (Object.keys(cap.circleVotes).length >= eligibleCircle.length) {
-      return { ok: true, value: { resolved: true, outcome: this.finalizeCapture(room) } };
-    }
-    return { ok: true, value: { resolved: false } };
-  }
-
-  finalizeCapture(room: InternalRoom): 'accept' | 'conditional' | 'reject' {
-    const cap = room.activeCapture;
-    if (!cap) return 'reject';
-    const captive = room.players.get(cap.capturedPlayerId);
-    const counts = { accept: 0, conditional: 0, reject: 0 };
-    for (const v of Object.values(cap.circleVotes)) counts[v] += 1;
-
-    let outcome: 'accept' | 'conditional' | 'reject' = 'reject';
-    if (cap.offeredDefection) {
-      if (counts.accept >= counts.conditional && counts.accept >= counts.reject && counts.accept > 0) {
-        outcome = 'accept';
-      } else if (counts.conditional >= counts.reject && counts.conditional > 0) {
-        outcome = 'conditional';
-      } else {
-        outcome = 'reject';
-      }
-    } else {
-      outcome = 'reject';
-    }
-
-    if (captive) {
-      if (cap.offeredDefection && (outcome === 'accept' || outcome === 'conditional')) {
-        captive.faction = 'circle';
-        captive.isDefector = true;
-        captive.defectionCondition = outcome === 'accept' ? 'accepted' : 'conditional';
-        captive.status = 'active';
-        captive.assignedMissionIds = ['c_secure_council'];
-        this.addPublicEvent(room, 'defection', `${captive.name} was released back into the gathering after the inquiry.`);
-        this.addSecretEvent(room, 'defection', `The Circle chose "${outcome}" on ${captive.name}'s defection offer.`);
-      } else {
-        captive.status = 'eliminated';
-        captive.transform.anim = 'eliminated';
-        captive.defectionCondition = 'rejected';
-        this.addPublicEvent(room, 'elimination', `${captive.name} was escorted out of the Blackwood mansion.`);
-        this.addSecretEvent(room, 'elimination', `${captive.name} was removed following the Circle inquiry.`);
-      }
-    }
-
-    cap.stage = 'resolved';
-    room.activeCapture = null;
-    if (room.phase === 'capture_event') {
-      room.phase = 'playing';
-    }
-    this.checkVictory(room);
-    return outcome;
-  }
-
-  callMeeting(room: InternalRoom, callerId: string, rawReason: string): GameResult<InternalMeeting> {
+    rawReason: string,
+    reportedPlayerId?: string
+  ): GameResult<InternalMeeting> {
     if (room.phase !== 'playing') {
       return { ok: false, code: 'WRONG_PHASE', message: 'A meeting cannot be called right now.' };
     }
@@ -2104,7 +1982,25 @@ export class MafiaNightEngine {
       return { ok: false, code: 'INVALID_PLAYER', message: 'Only active guests may call a meeting.' };
     }
     const now = Date.now();
-    if (now < room.meetingCooldownUntil) {
+    let meetingReason = sanitizeText(rawReason || 'Suspicious conduct reported inside the mansion.', 160);
+    let logMessage = `${caller.name} convened a Council Meeting: "${meetingReason}"`;
+
+    if (reportedPlayerId) {
+      const body = room.eliminatedBodies.get(reportedPlayerId);
+      if (!body) {
+        return { ok: false, code: 'INVALID_TARGET', message: 'No eliminated body found to report.' };
+      }
+      if (body.reported) {
+        return { ok: false, code: 'ALREADY_REPORTED', message: 'This body has already been reported.' };
+      }
+      const dist = Math.hypot(caller.transform.x - body.x, caller.transform.z - body.z);
+      if (dist > BODY_REPORT_RANGE_SERVER) {
+        return { ok: false, code: 'OUT_OF_RANGE', message: 'Move closer to the body to report it.' };
+      }
+      body.reported = true;
+      meetingReason = `${body.playerName}'s body was discovered inside the estate.`;
+      logMessage = `${caller.name} discovered ${body.playerName}'s body and called an emergency Council Meeting.`;
+    } else if (now < room.meetingCooldownUntil) {
       const wait = Math.ceil((room.meetingCooldownUntil - now) / 1000);
       return { ok: false, code: 'COOLDOWN', message: `Next council meeting available in ${wait}s.` };
     }
@@ -2114,7 +2010,7 @@ export class MafiaNightEngine {
       id: randomId('mtg_'),
       initiatorId: caller.id,
       initiatorName: caller.name,
-      reason: sanitizeText(rawReason || 'Suspicious conduct reported inside the mansion.', 160),
+      reason: meetingReason,
       startedAt: now,
       discussionEndsAt: now + room.settings.meetingDiscussionSec * 1000,
       votingEndsAt: now + (room.settings.meetingDiscussionSec + room.settings.meetingVotingSec) * 1000,
@@ -2131,7 +2027,7 @@ export class MafiaNightEngine {
     room.meeting = meeting;
     room.phase = 'meeting';
     room.meetingCooldownUntil = now + 95_000;
-    this.addPublicEvent(room, 'meeting', `${caller.name} convened a Council Meeting: "${meeting.reason}"`);
+    this.addPublicEvent(room, 'meeting', logMessage);
     return { ok: true, value: meeting };
   }
 
@@ -2331,23 +2227,6 @@ export class MafiaNightEngine {
         room.meeting = null;
         room.phase = 'playing';
         this.checkVictory(room);
-        stateChanged = true;
-      }
-    }
-
-    if (room.phase === 'capture_event' && room.activeCapture && now >= room.activeCapture.expiresAt) {
-      if (room.activeCapture.stage === 'awaiting_captive') {
-        room.activeCapture.offeredDefection = false;
-        room.activeCapture.stage = 'awaiting_circle';
-        room.activeCapture.expiresAt = now + 20_000;
-        stateChanged = true;
-      } else if (room.activeCapture.stage === 'awaiting_circle') {
-        const capName = room.activeCapture.capturedPlayerName;
-        const capId = room.activeCapture.capturedPlayerId;
-        const outcome = this.finalizeCapture(room);
-        if (outcome === 'reject') {
-          eliminated = { playerId: capId, playerName: capName, reason: 'Removed after Circle Inquiry' };
-        }
         stateChanged = true;
       }
     }
@@ -2560,15 +2439,9 @@ export class MafiaNightEngine {
         }
       : null;
 
-    const activeCapture: CaptureEventPublicView | null = room.activeCapture
-      ? {
-          id: room.activeCapture.id,
-          capturedPlayerId: room.activeCapture.capturedPlayerId,
-          capturedPlayerName: room.activeCapture.capturedPlayerName,
-          expiresAt: room.activeCapture.expiresAt,
-          stage: room.activeCapture.stage,
-        }
-      : null;
+    const eliminatedBodies: EliminatedBodyInfo[] = [...room.eliminatedBodies.values()].map((b) => ({
+      ...b,
+    }));
 
     const matchTimerRemainingSec = room.matchEndsAt
       ? Math.max(0, Math.ceil((room.matchEndsAt - Date.now()) / 1000))
@@ -2586,7 +2459,7 @@ export class MafiaNightEngine {
       archiveUnlocked: room.archiveUnlocked,
       matchTimerRemainingSec,
       meeting,
-      activeCapture,
+      eliminatedBodies,
       result: room.result,
       publicEvents: room.publicEvents.slice(-24),
       settings: { ...room.settings },
@@ -2629,33 +2502,6 @@ export class MafiaNightEngine {
           )
         : [];
 
-    const capturePrompt =
-      room.activeCapture && room.activeCapture.capturedPlayerId === player.id && room.activeCapture.stage === 'awaiting_captive'
-        ? {
-            id: room.activeCapture.id,
-            capturedPlayerId: room.activeCapture.capturedPlayerId,
-            capturedPlayerName: room.activeCapture.capturedPlayerName,
-            expiresAt: room.activeCapture.expiresAt,
-            stage: room.activeCapture.stage,
-          }
-        : undefined;
-
-    const circleCaptureDecision =
-      room.activeCapture &&
-      room.activeCapture.stage === 'awaiting_circle' &&
-      player.faction === 'circle'
-        ? {
-            eventId: room.activeCapture.id,
-            capturedPlayerId: room.activeCapture.capturedPlayerId,
-            capturedPlayerName: room.activeCapture.capturedPlayerName,
-            offeredDefection: room.activeCapture.offeredDefection,
-            revealedPartnerId: room.activeCapture.offeredDefection ? room.activeCapture.revealedPartnerId : undefined,
-            revealedPartnerName: room.activeCapture.offeredDefection ? room.activeCapture.revealedPartnerName : undefined,
-            votes: { ...room.activeCapture.circleVotes },
-            expiresAt: room.activeCapture.expiresAt,
-          }
-        : undefined;
-
     return {
       faction: player.faction,
       startingFaction: player.startingFaction ?? player.faction,
@@ -2670,8 +2516,6 @@ export class MafiaNightEngine {
       resistanceEliminationCharges: player.faction === 'resistance' ? room.resistanceEliminationCharges : 0,
       incomingRecruitment,
       sentRecruitments,
-      capturePrompt,
-      circleCaptureDecision,
       factionProgress:
         player.faction === 'independent' ? 0 : this.getFactionProgress(room, player.faction),
       isChairman: isVictorBlackPlayer(player),

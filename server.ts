@@ -2058,53 +2058,17 @@ async function startServer() {
           }
           break;
         }
-        case 'capture:initiate': {
-          const res = mafiaEngine.initiateCapture(room, conn.playerId, String(msg.targetPlayerId));
-          if (!res.ok) {
-            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
-          } else if (!res.value.triggered) {
-            mafiaSendTo(ws, {
-              type: 'notification',
-              level: 'info',
-              title: 'Inquiry Inconclusive',
-              body: 'No grounds were found to detain this guest.',
-            });
-          } else {
-            mafiaBroadcastRoom(room.code);
-          }
-          break;
-        }
-        case 'capture:respond': {
-          const res = mafiaEngine.respondCapture(room, conn.playerId, String(msg.eventId), msg.choice);
-          if (!res.ok) {
-            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
-          } else {
-            mafiaBroadcastRoom(room.code);
-          }
-          break;
-        }
-        case 'capture:circle_vote': {
-          const capTarget = room.activeCapture
-            ? { id: room.activeCapture.capturedPlayerId, name: room.activeCapture.capturedPlayerName }
-            : null;
-          const res = mafiaEngine.voteCaptureDecision(room, conn.playerId, String(msg.eventId), msg.decision);
-          if (!res.ok) {
-            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
-          } else {
-            if (res.value.resolved && res.value.outcome === 'reject' && capTarget) {
-              mafiaBroadcastAll(room.code, {
-                type: 'elimination:sequence',
-                playerId: capTarget.id,
-                playerName: capTarget.name,
-                reason: 'Removed following Circle inquiry',
-              });
-            }
-            mafiaBroadcastRoom(room.code);
-          }
-          break;
-        }
         case 'meeting:call': {
-          const res = mafiaEngine.callMeeting(room, conn.playerId, String(msg.reason || ''));
+          const reportedPlayerId =
+            typeof msg.reportedPlayerId === 'string' && msg.reportedPlayerId.trim()
+              ? msg.reportedPlayerId.trim()
+              : undefined;
+          const res = mafiaEngine.callMeeting(
+            room,
+            conn.playerId,
+            String(msg.reason || ''),
+            reportedPlayerId
+          );
           if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
           else mafiaBroadcastRoom(room.code);
           break;

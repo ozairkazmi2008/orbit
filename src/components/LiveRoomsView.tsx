@@ -115,10 +115,143 @@ interface LiveRoomsViewProps {
 
 interface PeerRuntime {
   pc: RTCPeerConnection;
+  remoteStream: MediaStream;
+  polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  isSettingRemoteAnswerPending: boolean;
   iceRestarts: number;
   pendingIce: RTCIceCandidateInit[];
+}
+
+// Single shared AudioContext for live speaking detection across all tiles without creating dozens of contexts
+let sharedAudioCtx: AudioContext | null = null;
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    try {
+      sharedAudioCtx = new Ctor();
+    } catch {
+      return null;
+    }
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+function useLiveSpeakingState(
+  stream: MediaStream | null,
+  active: boolean
+): { isSpeaking: boolean; level: number } {
+  const [state, setState] = React.useState<{ isSpeaking: boolean; level: number }>({
+    isSpeaking: false,
+    level: 0,
+  });
+
+  React.useEffect(() => {
+    const audioTracks = stream ? stream.getAudioTracks().filter((t) => t.readyState === 'live') : [];
+    if (!active || audioTracks.length === 0) {
+      setState((prev) => (prev.isSpeaking || prev.level > 0 ? { isSpeaking: false, level: 0 } : prev));
+      return;
+    }
+
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+
+    let source: MediaStreamAudioSourceNode | null = null;
+    let analyser: AnalyserNode | null = null;
+    let rafId = 0;
+    let holdUntil = 0;
+    let lastEmit = 0;
+    let disposed = false;
+
+    try {
+      const audioOnlyStream = new MediaStream(audioTracks);
+      source = ctx.createMediaStreamSource(audioOnlyStream);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
+      source.connect(analyser);
+    } catch {
+      return;
+    }
+
+    const buf = new Uint8Array(analyser.fftSize);
+    const tick = (now: number) => {
+      if (disposed || !analyser) return;
+      rafId = window.requestAnimationFrame(tick);
+      if (now - lastEmit < 65) return;
+      lastEmit = now;
+
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      analyser.getByteTimeDomainData(buf);
+      let sumSq = 0;
+      for (let i = 0; i < buf.length; i += 1) {
+        const sample = (buf[i] - 128) / 128;
+        sumSq += sample * sample;
+      }
+      const rms = Math.sqrt(sumSq / buf.length);
+      const normalized = Math.min(1, rms * 6.2);
+      if (rms > 0.018) {
+        holdUntil = now + 260;
+      }
+      const speaking = now < holdUntil;
+      setState((prev) => {
+        if (prev.isSpeaking === speaking && Math.abs(prev.level - normalized) < 0.08) {
+          return prev;
+        }
+        return { isSpeaking: speaking, level: speaking ? normalized : 0 };
+      });
+    };
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      try {
+        source?.disconnect();
+      } catch {
+        // ignore
+      }
+      try {
+        analyser?.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }, [stream, active]);
+
+  return state;
+}
+
+function SpeakingBars({ level }: { level: number }) {
+  const h1 = Math.max(4, Math.round(5 + level * 9));
+  const h2 = Math.max(6, Math.round(8 + level * 11));
+  const h3 = Math.max(4, Math.round(4 + level * 8));
+  return (
+    <span className="inline-flex items-end gap-[2px] h-3.5 px-1" aria-label="Speaking">
+      <span
+        className="w-[2.5px] rounded-full bg-emerald-400 transition-all duration-75"
+        style={{ height: `${h1}px` }}
+      />
+      <span
+        className="w-[2.5px] rounded-full bg-emerald-300 transition-all duration-75"
+        style={{ height: `${h2}px` }}
+      />
+      <span
+        className="w-[2.5px] rounded-full bg-emerald-400 transition-all duration-75"
+        style={{ height: `${h3}px` }}
+      />
+    </span>
+  );
 }
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -158,6 +291,7 @@ function StreamMediaTile({
   stream,
   speakerMuted,
   peerConnectionState,
+  onSpeakingChange,
   onOpenProfile,
 }: {
   participant: LiveParticipant;
@@ -165,6 +299,7 @@ function StreamMediaTile({
   stream: MediaStream | null;
   speakerMuted: boolean;
   peerConnectionState?: RTCPeerConnectionState;
+  onSpeakingChange?: (uid: string, speaking: boolean, level: number) => void;
   onOpenProfile?: (uid: string) => void;
 }) {
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
@@ -177,36 +312,51 @@ function StreamMediaTile({
     participant.camEnabled &&
     stream!.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled);
 
+  const canHearSpeaking = !participant.micMuted && participant.canSpeak && !participant.hostMuted;
+  const { isSpeaking, level } = useLiveSpeakingState(stream, canHearSpeaking);
+
+  React.useEffect(() => {
+    onSpeakingChange?.(participant.uid, isSpeaking, level);
+  }, [participant.uid, isSpeaking, level, onSpeakingChange]);
+
   React.useEffect(() => {
     if (videoRef.current) {
-      videoRef.current.srcObject = stream || null;
+      if (videoRef.current.srcObject !== (stream || null)) {
+        videoRef.current.srcObject = stream || null;
+      }
+      // Video element stays muted always; dedicated <audio> owns remote audio to prevent echo/duplicates
+      videoRef.current.muted = true;
       if (hasLiveVideo) {
         void videoRef.current.play().catch(() => {});
       }
     }
     if (audioRef.current && !isSelf) {
-      audioRef.current.srcObject = stream || null;
+      if (audioRef.current.srcObject !== (stream || null)) {
+        audioRef.current.srcObject = stream || null;
+      }
       audioRef.current.muted = speakerMuted;
-      if (stream && !speakerMuted) {
+      audioRef.current.volume = 1;
+      const hasAudioTrack = Boolean(stream?.getAudioTracks().some((t) => t.readyState === 'live'));
+      if (stream && hasAudioTrack && !speakerMuted) {
         void audioRef.current
           .play()
           .then(() => setAudioBlocked(false))
           .catch(() => setAudioBlocked(true));
+      } else {
+        setAudioBlocked(false);
       }
     }
   }, [stream, isSelf, speakerMuted, hasLiveVideo]);
 
   const isReconnecting =
     participant.connectionState === 'reconnecting' ||
-    (!isSelf && peerConnectionState === 'disconnected');
-
-  const isSpeaking = !participant.micMuted && participant.canSpeak && !participant.hostMuted;
+    (!isSelf && (peerConnectionState === 'disconnected' || peerConnectionState === 'connecting'));
 
   return (
     <div
-      className={`relative aspect-[3/4] sm:aspect-[4/4.3] rounded-2xl overflow-hidden bg-[var(--bg-secondary)] border flex flex-col justify-between transition-colors ${
+      className={`relative aspect-[3/4] sm:aspect-[4/4.3] rounded-2xl overflow-hidden bg-[var(--bg-secondary)] border flex flex-col justify-between transition-all duration-150 ${
         isSpeaking
-          ? 'border-[var(--accent-primary)]/70 shadow-[0_0_20px_-8px_var(--accent-primary)]'
+          ? 'border-emerald-400/90 shadow-[0_0_24px_-4px_rgba(52,211,153,0.65)] ring-1 ring-emerald-400/50'
           : 'border-[var(--border-color)]'
       }`}
     >
@@ -215,7 +365,7 @@ function StreamMediaTile({
           ref={videoRef}
           autoPlay
           playsInline
-          muted={isSelf || speakerMuted}
+          muted
           className={`absolute inset-0 w-full h-full object-cover ${isSelf ? 'scale-x-[-1]' : ''}`}
         />
       ) : (
@@ -226,7 +376,13 @@ function StreamMediaTile({
             size="lg"
             orbitRing={isSpeaking}
           />
-          {participant.audioOnly && (
+          {isSpeaking && (
+            <div className="mt-2 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 inline-flex items-center gap-1">
+              <SpeakingBars level={level} />
+              <span className="text-[10px] font-semibold text-emerald-300">Speaking</span>
+            </div>
+          )}
+          {participant.audioOnly && !isSpeaking && (
             <span className="mt-2.5 text-[11px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
               <Headphones className="w-3 h-3 text-[var(--accent-primary)]" />
               Audio only
@@ -306,30 +462,37 @@ function StreamMediaTile({
         >
           {isSelf ? `${participant.displayName} (You)` : participant.displayName}
         </button>
-        <span
-          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-            participant.hostMuted || !participant.canSpeak
-              ? 'bg-red-500/80 text-white'
-              : participant.micMuted
-                ? 'bg-black/65 text-white/75'
-                : 'bg-[var(--accent-primary)] text-white'
-          }`}
-          title={
-            !participant.canSpeak
-              ? 'Listener (speaking permission required)'
-              : participant.hostMuted
-                ? 'Muted by host'
+        <div className="flex items-center gap-1 shrink-0">
+          {isSpeaking && hasLiveVideo && <SpeakingBars level={level} />}
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+              participant.hostMuted || !participant.canSpeak
+                ? 'bg-red-500/80 text-white'
                 : participant.micMuted
-                  ? 'Microphone muted'
-                  : 'Microphone active'
-          }
-        >
-          {participant.micMuted || participant.hostMuted || !participant.canSpeak ? (
-            <MicOff className="w-3.5 h-3.5" />
-          ) : (
-            <Mic className="w-3.5 h-3.5" />
-          )}
-        </span>
+                  ? 'bg-black/65 text-white/75'
+                  : isSpeaking
+                    ? 'bg-emerald-500 text-black shadow-[0_0_10px_rgba(52,211,153,0.75)]'
+                    : 'bg-[var(--accent-primary)] text-white'
+            }`}
+            title={
+              !participant.canSpeak
+                ? 'Listener (speaking permission required)'
+                : participant.hostMuted
+                  ? 'Muted by host'
+                  : participant.micMuted
+                    ? 'Microphone muted'
+                    : isSpeaking
+                      ? 'Speaking now'
+                      : 'Microphone live (quiet)'
+            }
+          >
+            {participant.micMuted || participant.hostMuted || !participant.canSpeak ? (
+              <MicOff className="w-3.5 h-3.5" />
+            ) : (
+              <Mic className="w-3.5 h-3.5" />
+            )}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -378,13 +541,29 @@ export function LiveRoomsView({
   const [localStream, setLocalStream] = React.useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = React.useState<Record<string, MediaStream>>({});
   const [peerStates, setPeerStates] = React.useState<Record<string, RTCPeerConnectionState>>({});
+  const [speakingMap, setSpeakingMap] = React.useState<Record<string, { speaking: boolean; level: number }>>({});
 
   const wsRef = React.useRef<WebSocket | null>(null);
   const localStreamRef = React.useRef<MediaStream | null>(null);
   const peersRef = React.useRef<Map<string, PeerRuntime>>(new Map());
   const activeRoomRef = React.useRef<LiveRoomStateSnapshot | null>(null);
+  const micMutedRef = React.useRef(false);
   const chatEndRef = React.useRef<HTMLDivElement | null>(null);
   const autoJoinedUrlCodeRef = React.useRef(false);
+
+  const handleSpeakingChange = React.useCallback((uid: string, speaking: boolean, level: number) => {
+    setSpeakingMap((prev) => {
+      const existing = prev[uid];
+      if (existing && existing.speaking === speaking && Math.abs(existing.level - level) < 0.1) {
+        return prev;
+      }
+      return { ...prev, [uid]: { speaking, level } };
+    });
+  }, []);
+
+  React.useEffect(() => {
+    micMutedRef.current = micMuted;
+  }, [micMuted]);
 
   React.useEffect(() => {
     activeRoomRef.current = activeRoom;
@@ -466,6 +645,12 @@ export function LiveRoomsView({
       delete next[peerUid];
       return next;
     });
+    setSpeakingMap((prev) => {
+      if (!prev[peerUid]) return prev;
+      const next = { ...prev };
+      delete next[peerUid];
+      return next;
+    });
   }, []);
 
   const closeAllPeers = React.useCallback(() => {
@@ -479,6 +664,7 @@ export function LiveRoomsView({
     peersRef.current.clear();
     setRemoteStreams({});
     setPeerStates({});
+    setSpeakingMap({});
   }, []);
 
   const fetchRoomsHttp = React.useCallback(async () => {
@@ -498,13 +684,20 @@ export function LiveRoomsView({
 
   const sendOfferToPeer = React.useCallback(
     async (peerUid: string, runtime: PeerRuntime, iceRestart = false) => {
-      if (runtime.makingOffer) return;
+      if (runtime.makingOffer || runtime.pc.signalingState === 'closed') return;
+      if (!iceRestart && runtime.pc.signalingState !== 'stable') return;
       try {
         runtime.makingOffer = true;
-        const offer = await runtime.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
-        if (runtime.pc.signalingState !== 'stable' && !iceRestart) return;
-        await runtime.pc.setLocalDescription(offer);
-        sendWs('live:rtc_offer', { toUid: peerUid, data: runtime.pc.localDescription });
+        if (iceRestart) {
+          const offer = await runtime.pc.createOffer({ iceRestart: true });
+          if (runtime.pc.signalingState !== 'stable') return;
+          await runtime.pc.setLocalDescription(offer);
+        } else {
+          await runtime.pc.setLocalDescription();
+        }
+        if (runtime.pc.localDescription) {
+          sendWs('live:rtc_offer', { toUid: peerUid, data: runtime.pc.localDescription });
+        }
       } catch (err) {
         console.warn('WebRTC offer error:', err);
       } finally {
@@ -514,6 +707,14 @@ export function LiveRoomsView({
     [sendWs]
   );
 
+  const emitPeerRemoteStream = React.useCallback((peerUid: string, runtime: PeerRuntime) => {
+    const liveTracks = runtime.remoteStream.getTracks().filter((t) => t.readyState !== 'ended');
+    setRemoteStreams((prev) => ({
+      ...prev,
+      [peerUid]: new MediaStream(liveTracks),
+    }));
+  }, []);
+
   const getOrCreatePeer = React.useCallback(
     (peerUid: string): PeerRuntime => {
       const existing = peersRef.current.get(peerUid);
@@ -522,25 +723,37 @@ export function LiveRoomsView({
       const pc = new RTCPeerConnection(RTC_CONFIG);
       const runtime: PeerRuntime = {
         pc,
+        remoteStream: new MediaStream(),
+        polite: currentUser.uid < peerUid,
         makingOffer: false,
         ignoreOffer: false,
+        isSettingRemoteAnswerPending: false,
         iceRestarts: 0,
         pendingIce: [],
       };
       peersRef.current.set(peerUid, runtime);
 
       const currentLocal = localStreamRef.current;
-      if (currentLocal) {
-        for (const track of currentLocal.getTracks()) {
-          pc.addTrack(track, currentLocal);
-        }
-      } else {
-        try {
+      const localAudio = currentLocal?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+      const localVideo = currentLocal?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+
+      try {
+        if (localAudio && currentLocal) {
+          pc.addTrack(localAudio, currentLocal);
+        } else {
           pc.addTransceiver('audio', { direction: 'recvonly' });
-          pc.addTransceiver('video', { direction: 'recvonly' });
-        } catch {
-          // ignore
         }
+      } catch {
+        // ignore
+      }
+      try {
+        if (localVideo && currentLocal) {
+          pc.addTrack(localVideo, currentLocal);
+        } else {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        }
+      } catch {
+        // ignore
       }
 
       pc.onicecandidate = (e) => {
@@ -549,12 +762,27 @@ export function LiveRoomsView({
         }
       };
 
+      // Merge tracks into persistent per-peer MediaStream so audio is NEVER overwritten by video
       pc.ontrack = (e) => {
-        const incomingStream = e.streams[0] || new MediaStream([e.track]);
-        setRemoteStreams((prev) => ({ ...prev, [peerUid]: incomingStream }));
+        const track = e.track;
+        for (const existingTrack of runtime.remoteStream.getTracks()) {
+          if (existingTrack.kind === track.kind && existingTrack.id !== track.id) {
+            runtime.remoteStream.removeTrack(existingTrack);
+          }
+        }
+        if (!runtime.remoteStream.getTracks().some((t) => t.id === track.id)) {
+          runtime.remoteStream.addTrack(track);
+        }
+        track.onunmute = () => emitPeerRemoteStream(peerUid, runtime);
+        track.onended = () => {
+          runtime.remoteStream.removeTrack(track);
+          emitPeerRemoteStream(peerUid, runtime);
+        };
+        emitPeerRemoteStream(peerUid, runtime);
       };
 
       pc.onnegotiationneeded = () => {
+        if (runtime.makingOffer || runtime.pc.signalingState !== 'stable') return;
         void sendOfferToPeer(peerUid, runtime, false);
       };
 
@@ -563,7 +791,7 @@ export function LiveRoomsView({
         setPeerStates((prev) => ({ ...prev, [peerUid]: state }));
         if (state === 'connected') {
           runtime.iceRestarts = 0;
-        } else if (state === 'failed' && runtime.iceRestarts < 3) {
+        } else if (state === 'failed' && runtime.iceRestarts < 4) {
           runtime.iceRestarts += 1;
           void sendOfferToPeer(peerUid, runtime, true);
         } else if (state === 'closed') {
@@ -572,7 +800,7 @@ export function LiveRoomsView({
       };
 
       pc.oniceconnectionstatechange = () => {
-        if (pc.iceConnectionState === 'failed' && runtime.iceRestarts < 3) {
+        if (pc.iceConnectionState === 'failed' && runtime.iceRestarts < 4) {
           runtime.iceRestarts += 1;
           void sendOfferToPeer(peerUid, runtime, true);
         }
@@ -580,13 +808,14 @@ export function LiveRoomsView({
 
       return runtime;
     },
-    [sendWs, sendOfferToPeer, closePeer]
+    [currentUser.uid, sendWs, sendOfferToPeer, emitPeerRemoteStream, closePeer]
   );
 
   const attachOrReplaceLocalTrack = React.useCallback(
     async (newTrack: MediaStreamTrack, kind: 'audio' | 'video') => {
       const base = localStreamRef.current || new MediaStream();
       for (const existing of base.getTracks().filter((t) => t.kind === kind)) {
+        existing.onended = null;
         base.removeTrack(existing);
         existing.stop();
       }
@@ -595,27 +824,77 @@ export function LiveRoomsView({
       setLocalStream(new MediaStream(base.getTracks()));
 
       for (const [peerUid, runtime] of peersRef.current.entries()) {
-        const existingSender = runtime.pc.getSenders().find((s) => s.track?.kind === kind);
-        if (existingSender) {
-          await existingSender.replaceTrack(newTrack).catch(() => {});
-        } else {
-          // Check for a matching recvonly transceiver and upgrade it, else addTrack + renegotiate
-          const transceiver = runtime.pc
-            .getTransceivers()
-            .find((tr) => tr.receiver.track?.kind === kind && tr.sender.track === null);
-          if (transceiver) {
+        // Locate existing transceiver for this media kind so we never duplicate audio/video senders
+        const transceiver = runtime.pc
+          .getTransceivers()
+          .find(
+            (tr) =>
+              tr.sender.track?.kind === kind ||
+              tr.receiver.track?.kind === kind
+          );
+        if (transceiver) {
+          const needsRenegotiation =
+            transceiver.direction !== 'sendrecv' && transceiver.direction !== 'sendonly';
+          if (needsRenegotiation) {
             transceiver.direction = 'sendrecv';
-            await transceiver.sender.replaceTrack(newTrack).catch(() => {});
-            await sendOfferToPeer(peerUid, runtime, false);
-          } else {
-            runtime.pc.addTrack(newTrack, base);
-            await sendOfferToPeer(peerUid, runtime, false);
+          }
+          await transceiver.sender.replaceTrack(newTrack).catch(() => {});
+          if (needsRenegotiation && runtime.pc.signalingState === 'stable') {
+            void sendOfferToPeer(peerUid, runtime, false);
+          }
+        } else {
+          runtime.pc.addTrack(newTrack, base);
+          if (runtime.pc.signalingState === 'stable') {
+            void sendOfferToPeer(peerUid, runtime, false);
           }
         }
       }
     },
     [sendOfferToPeer]
   );
+
+  // Auto-recover local microphone when headset/device changes or a live mic track unexpectedly ends
+  React.useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) return;
+    let recovering = false;
+    const tryRecoverMic = async () => {
+      if (recovering || !activeRoomRef.current) return;
+      const room = activeRoomRef.current;
+      const me = room.participants.find((p) => p.uid === currentUser.uid);
+      if (!me || !me.canSpeak || me.hostMuted || micMutedRef.current) return;
+      const currentAudio = localStreamRef.current?.getAudioTracks() ?? [];
+      if (currentAudio.some((t) => t.readyState === 'live')) return;
+
+      recovering = true;
+      try {
+        const refreshed = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        const newTrack = refreshed.getAudioTracks()[0];
+        if (newTrack) {
+          newTrack.enabled = !micMutedRef.current;
+          newTrack.onended = () => {
+            void tryRecoverMic();
+          };
+          await attachOrReplaceLocalTrack(newTrack, 'audio');
+          setPermissionNotice('');
+          sendWs('live:media_state', { micMuted: micMutedRef.current });
+        }
+      } catch {
+        setPermissionNotice('Microphone disconnected. Click Enable Mic or Allow Access to reconnect.');
+      } finally {
+        recovering = false;
+      }
+    };
+
+    const handleDeviceChange = () => {
+      void tryRecoverMic();
+    };
+    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, [currentUser.uid, attachOrReplaceLocalTrack, sendWs]);
 
   // Persistent WebSocket with automatic exponential-backoff reconnection
   React.useEffect(() => {
@@ -674,11 +953,10 @@ export function LiveRoomsView({
               setActiveRoom(resumed);
               setChatMessages(resumed.recentChat || []);
               showToast('Reconnected to your live room.');
-              // Re-establish peer connections smoothly
+              // Re-establish peer connections cleanly (onnegotiationneeded sends a single offer)
               for (const p of resumed.participants) {
                 if (p.uid !== currentUser.uid && !peersRef.current.has(p.uid)) {
-                  const runtime = getOrCreatePeer(p.uid);
-                  await sendOfferToPeer(p.uid, runtime, false);
+                  getOrCreatePeer(p.uid);
                 }
               }
             }
@@ -753,8 +1031,8 @@ export function LiveRoomsView({
             if (event === 'live:peer_reconnected') {
               closePeer(p.uid);
             }
-            const runtime = getOrCreatePeer(p.uid);
-            await sendOfferToPeer(p.uid, runtime, false);
+            // Existing peer creates RTCPeerConnection; onnegotiationneeded triggers ONE clean offer
+            getOrCreatePeer(p.uid);
             return;
           }
 
@@ -772,12 +1050,38 @@ export function LiveRoomsView({
             if (!fromUid || !offer) return;
             try {
               const runtime = getOrCreatePeer(fromUid);
-              const polite = currentUser.uid < fromUid;
-              const offerCollision = runtime.makingOffer || runtime.pc.signalingState !== 'stable';
-              runtime.ignoreOffer = !polite && offerCollision;
+              const readyForOffer =
+                !runtime.makingOffer &&
+                (runtime.pc.signalingState === 'stable' || runtime.isSettingRemoteAnswerPending);
+              const offerCollision = !readyForOffer;
+              runtime.ignoreOffer = !runtime.polite && offerCollision;
               if (runtime.ignoreOffer) return;
 
+              if (offerCollision && runtime.polite) {
+                await runtime.pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+              }
               await runtime.pc.setRemoteDescription(new RTCSessionDescription(offer));
+              // Ensure our local live audio/video tracks are bound to the answered transceivers
+              const currentLocal = localStreamRef.current;
+              const liveAudio = currentLocal?.getAudioTracks().find((t) => t.readyState === 'live');
+              const liveVideo = currentLocal?.getVideoTracks().find((t) => t.readyState === 'live');
+              for (const tr of runtime.pc.getTransceivers()) {
+                if (tr.receiver.track?.kind === 'audio' && liveAudio) {
+                  if (tr.sender.track !== liveAudio) {
+                    await tr.sender.replaceTrack(liveAudio).catch(() => {});
+                  }
+                  if (tr.direction === 'recvonly' || tr.direction === 'inactive') {
+                    tr.direction = 'sendrecv';
+                  }
+                } else if (tr.receiver.track?.kind === 'video' && liveVideo) {
+                  if (tr.sender.track !== liveVideo) {
+                    await tr.sender.replaceTrack(liveVideo).catch(() => {});
+                  }
+                  if (tr.direction === 'recvonly' || tr.direction === 'inactive') {
+                    tr.direction = 'sendrecv';
+                  }
+                }
+              }
               const queued = runtime.pendingIce;
               runtime.pendingIce = [];
               for (const cand of queued) {
@@ -799,6 +1103,7 @@ export function LiveRoomsView({
             const runtime = peersRef.current.get(fromUid);
             if (!runtime || runtime.pc.signalingState !== 'have-local-offer') return;
             try {
+              runtime.isSettingRemoteAnswerPending = true;
               await runtime.pc.setRemoteDescription(new RTCSessionDescription(answer));
               const queued = runtime.pendingIce;
               runtime.pendingIce = [];
@@ -807,6 +1112,8 @@ export function LiveRoomsView({
               }
             } catch (err) {
               console.warn('Error handling RTC answer:', err);
+            } finally {
+              runtime.isSettingRemoteAnswerPending = false;
             }
             return;
           }
@@ -816,6 +1123,7 @@ export function LiveRoomsView({
             const candidate = payload.data as RTCIceCandidateInit | undefined;
             if (!fromUid || !candidate) return;
             const runtime = getOrCreatePeer(fromUid);
+            if (runtime.ignoreOffer) return;
             if (!runtime.pc.remoteDescription) {
               runtime.pendingIce.push(candidate);
             } else {
@@ -887,7 +1195,6 @@ export function LiveRoomsView({
     currentUser.uid,
     fetchRoomsHttp,
     getOrCreatePeer,
-    sendOfferToPeer,
     sendWs,
     closePeer,
     closeAllPeers,
@@ -896,14 +1203,55 @@ export function LiveRoomsView({
     showToast,
   ]);
 
+  const formatMicError = (err: unknown): string => {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return 'Microphone permission was blocked. Allow microphone access in your browser (or open in a full tab) and tap Allow Mic.';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return 'No microphone was detected on this device. Connect a headset or mic and tap Allow Mic.';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return 'Microphone is currently busy in another app or tab. Close other apps using your mic and try again.';
+    }
+    return 'Could not start your microphone. Tap Allow Mic to retry.';
+  };
+
+  const bindLocalAudioLifecycle = React.useCallback((stream: MediaStream) => {
+    for (const track of stream.getAudioTracks()) {
+      track.onended = () => {
+        setPermissionNotice('Microphone disconnected. Tap Allow Mic or Unmute to reconnect.');
+        setMicMuted(true);
+        sendWs('live:media_state', { micMuted: true });
+      };
+    }
+  }, [sendWs]);
+
+  const acquireAudioStreamWithFallback = async (): Promise<MediaStream> => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      // Fallback to unconstrained { audio: true } for mobile/virtual microphones that reject constraints
+      if (name !== 'NotAllowedError' && name !== 'PermissionDeniedError') {
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+      throw err;
+    }
+  };
+
   const requestUserMediaForRoom = async (wantVideo: boolean): Promise<{
     micMuted: boolean;
     camEnabled: boolean;
     audioOnly: boolean;
   }> => {
     setPermissionNotice('');
+    getSharedAudioContext();
     if (!navigator.mediaDevices?.getUserMedia) {
-      setPermissionNotice('Browser camera/microphone API is unavailable here. Joining in listen-only mode.');
+      setPermissionNotice('Browser camera/microphone API is unavailable here (requires HTTPS). Joining in listen-only mode.');
       return { micMuted: true, camEnabled: false, audioOnly: true };
     }
     try {
@@ -911,9 +1259,13 @@ export function LiveRoomsView({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: wantVideo ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 720 } } : false,
       });
+      if (stream.getAudioTracks().length === 0) {
+        throw new DOMException('No audio track returned', 'NotFoundError');
+      }
       stopLocalMedia();
+      bindLocalAudioLifecycle(stream);
       localStreamRef.current = stream;
-      setLocalStream(stream);
+      setLocalStream(new MediaStream(stream.getTracks()));
       return {
         micMuted: false,
         camEnabled: wantVideo && stream.getVideoTracks().length > 0,
@@ -921,28 +1273,27 @@ export function LiveRoomsView({
       };
     } catch (err) {
       const name = err instanceof Error ? err.name : '';
-      if (wantVideo) {
-        try {
-          const audioStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-            video: false,
-          });
-          stopLocalMedia();
-          localStreamRef.current = audioStream;
-          setLocalStream(audioStream);
+      try {
+        const audioStream = await acquireAudioStreamWithFallback();
+        if (audioStream.getAudioTracks().length === 0) {
+          throw new DOMException('No audio track returned', 'NotFoundError');
+        }
+        stopLocalMedia();
+        bindLocalAudioLifecycle(audioStream);
+        localStreamRef.current = audioStream;
+        setLocalStream(new MediaStream(audioStream.getTracks()));
+        if (wantVideo) {
           setPermissionNotice(
-            name === 'NotAllowedError'
+            name === 'NotAllowedError' || name === 'PermissionDeniedError'
               ? 'Camera permission denied — joined with microphone audio only.'
               : 'Camera unavailable — joined with microphone audio only.'
           );
-          return { micMuted: false, camEnabled: false, audioOnly: true };
-        } catch {
-          setPermissionNotice('Microphone and camera permissions were denied or unavailable — joined in listen-only mode.');
-          return { micMuted: true, camEnabled: false, audioOnly: true };
         }
+        return { micMuted: false, camEnabled: false, audioOnly: true };
+      } catch (audioErr) {
+        setPermissionNotice(formatMicError(audioErr));
+        return { micMuted: true, camEnabled: false, audioOnly: true };
       }
-      setPermissionNotice('Microphone permission denied or unavailable — joined in listen-only mode.');
-      return { micMuted: true, camEnabled: false, audioOnly: true };
     }
   };
 
@@ -1090,34 +1441,68 @@ export function LiveRoomsView({
       return;
     }
     const nextMuted = !micMuted;
+    getSharedAudioContext();
     const stream = localStreamRef.current;
     if (stream) {
-      const audioTracks = stream.getAudioTracks();
-      if (audioTracks.length > 0) {
-        audioTracks.forEach((t) => {
+      const liveAudioTracks = stream.getAudioTracks().filter((t) => t.readyState === 'live');
+      if (liveAudioTracks.length > 0) {
+        liveAudioTracks.forEach((t) => {
           t.enabled = !nextMuted;
         });
+        // Guarantee every peer connection actually carries our live audio track when unmuting
+        if (!nextMuted) {
+          const primaryAudio = liveAudioTracks[0];
+          for (const [peerUid, runtime] of peersRef.current.entries()) {
+            const tr = runtime.pc
+              .getTransceivers()
+              .find((t) => t.sender.track?.kind === 'audio' || t.receiver.track?.kind === 'audio');
+            if (tr) {
+              const needsSend = tr.direction !== 'sendrecv' && tr.direction !== 'sendonly';
+              if (tr.sender.track !== primaryAudio) {
+                await tr.sender.replaceTrack(primaryAudio).catch(() => {});
+              }
+              if (needsSend) {
+                tr.direction = 'sendrecv';
+                if (runtime.pc.signalingState === 'stable') {
+                  void sendOfferToPeer(peerUid, runtime, false);
+                }
+              }
+            } else {
+              runtime.pc.addTrack(primaryAudio, stream);
+              if (runtime.pc.signalingState === 'stable') {
+                void sendOfferToPeer(peerUid, runtime, false);
+              }
+            }
+          }
+        }
         setMicMuted(nextMuted);
         sendWs('live:media_state', { micMuted: nextMuted });
         return;
       }
     }
-    if (!nextMuted && navigator.mediaDevices?.getUserMedia) {
+    if (!nextMuted && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
       try {
-        const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        });
+        const audioOnlyStream = await acquireAudioStreamWithFallback();
         const newTrack = audioOnlyStream.getAudioTracks()[0];
         if (newTrack) {
+          newTrack.enabled = true;
+          newTrack.onended = () => {
+            setPermissionNotice('Microphone disconnected. Tap Allow Mic or Unmute to reconnect.');
+            setMicMuted(true);
+            sendWs('live:media_state', { micMuted: true });
+          };
           await attachOrReplaceLocalTrack(newTrack, 'audio');
           setMicMuted(false);
           setPermissionNotice('');
           sendWs('live:media_state', { micMuted: false });
           return;
         }
-      } catch {
-        setPermissionNotice('Please allow microphone permission in your browser settings to speak.');
+        setPermissionNotice('No microphone track was returned by your browser.');
+      } catch (err) {
+        setPermissionNotice(formatMicError(err));
       }
+    } else if (!nextMuted) {
+      setPermissionNotice('Browser microphone API is unavailable here (requires HTTPS).');
     }
   };
 
@@ -1479,6 +1864,7 @@ export function LiveRoomsView({
                     stream={stream}
                     speakerMuted={speakerMuted}
                     peerConnectionState={peerStates[p.uid]}
+                    onSpeakingChange={handleSpeakingChange}
                     onOpenProfile={onOpenProfile}
                   />
                 );
@@ -1659,10 +2045,17 @@ export function LiveRoomsView({
                                   <Hand className="w-3 h-3" />
                                 </span>
                               )}
+                              {speakingMap[p.uid]?.speaking && !p.micMuted && !p.hostMuted && p.canSpeak && (
+                                <SpeakingBars level={speakingMap[p.uid].level} />
+                              )}
                               {p.micMuted || p.hostMuted || !p.canSpeak ? (
                                 <MicOff className="w-3.5 h-3.5 text-red-400/80" />
                               ) : (
-                                <Mic className="w-3.5 h-3.5 text-emerald-400" />
+                                <Mic
+                                  className={`w-3.5 h-3.5 ${
+                                    speakingMap[p.uid]?.speaking ? 'text-emerald-400' : 'text-[var(--text-secondary)]'
+                                  }`}
+                                />
                               )}
                             </div>
                           </div>
@@ -1810,27 +2203,39 @@ export function LiveRoomsView({
 
         {/* Bottom Call Control Bar */}
         <div className="px-4 py-3.5 border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/60 flex items-center justify-center gap-2.5 sm:gap-4 flex-wrap">
-          <button
-            type="button"
-            onClick={() => void handleToggleMic()}
-            aria-label={micMuted ? 'Unmute microphone' : 'Mute microphone'}
-            title={
-              !canUnmuteSelf
-                ? 'Speaking locked by host'
-                : micMuted
-                  ? 'Unmute microphone'
-                  : 'Mute microphone'
-            }
-            className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors border ${
-              !canUnmuteSelf
-                ? 'bg-red-500/20 border-red-500/40 text-red-400 cursor-not-allowed'
-                : micMuted
-                  ? 'bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  : 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
-            }`}
-          >
-            {micMuted || !canUnmuteSelf ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => void handleToggleMic()}
+              aria-label={micMuted ? 'Unmute microphone' : 'Mute microphone'}
+              title={
+                !canUnmuteSelf
+                  ? 'Speaking locked by host'
+                  : micMuted
+                    ? 'Unmute microphone'
+                    : speakingMap[currentUser.uid]?.speaking
+                      ? 'Microphone live — picking up your voice'
+                      : 'Mute microphone'
+              }
+              className={`w-12 h-12 rounded-full flex items-center justify-center transition-all border ${
+                !canUnmuteSelf
+                  ? 'bg-red-500/20 border-red-500/40 text-red-400 cursor-not-allowed'
+                  : micMuted
+                    ? 'bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    : speakingMap[currentUser.uid]?.speaking
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 shadow-[0_0_18px_rgba(52,211,153,0.55)]'
+                      : 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+              }`}
+            >
+              {micMuted || !canUnmuteSelf ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+            </button>
+            {canUnmuteSelf && !micMuted && !(localStream?.getAudioTracks().some((t) => t.readyState === 'live')) && (
+              <span
+                title="No active microphone input"
+                className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-[var(--bg-secondary)]"
+              />
+            )}
+          </div>
 
           <button
             type="button"

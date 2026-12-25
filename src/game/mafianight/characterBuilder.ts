@@ -406,14 +406,58 @@ export function animateCharacterRig(
   rig: CharacterRig,
   anim: AnimationState,
   time: number,
-  seedOffset: number
+  seedOffset: number,
+  deathProgress = 1,
+  reportedBody = false
 ): void {
   const t = time + seedOffset;
+  rig.root.visible = true;
+
   if (anim === 'eliminated') {
-    rig.root.visible = false;
+    const clamped = Math.max(0, Math.min(1, deathProgress));
+    // Natural gravity-accelerated collapse with gentle settle
+    const ease = clamped < 0.7
+      ? (clamped / 0.7) * (clamped / 0.7) * 0.92
+      : 0.92 + Math.sin(((clamped - 0.7) / 0.3) * Math.PI * 0.5) * 0.08;
+    const p = Math.min(1, Math.max(0, ease));
+
+    rig.nameSprite.visible = false;
+    rig.bodyGroup.rotation.x = -Math.PI * 0.5 * p;
+    rig.bodyGroup.rotation.z = 0.22 * p;
+    rig.bodyGroup.position.y = THREE.MathUtils.lerp(0, 0.16, p);
+    rig.leftArm.rotation.x = -0.22 * p;
+    rig.rightArm.rotation.x = 0.14 * p;
+    rig.leftArm.rotation.z = 0.62 * p;
+    rig.rightArm.rotation.z = -0.84 * p;
+    rig.leftLeg.rotation.x = -0.1 * p;
+    rig.rightLeg.rotation.x = 0.07 * p;
+    rig.leftLeg.rotation.z = 0.17 * p;
+    rig.rightLeg.rotation.z = -0.13 * p;
+    rig.headGroup.rotation.x = 0.16 * p;
+    rig.headGroup.rotation.y = -0.18 * p;
+    rig.headGroup.rotation.z = 0.34 * p;
+
+    const ringMat = rig.intelRing.material as THREE.MeshBasicMaterial;
+    if (!reportedBody) {
+      ringMat.color.setHex(0xd9485f);
+      ringMat.opacity = 0.36 + 0.34 * (0.5 + 0.5 * Math.sin(time * 4.2));
+      const pulseScale = 1.5 + 0.2 * Math.sin(time * 4.2);
+      rig.intelRing.scale.set(pulseScale, pulseScale, 1);
+    } else {
+      ringMat.color.setHex(0x6b7280);
+      ringMat.opacity = 0.2;
+      rig.intelRing.scale.set(1.45, 1.45, 1);
+    }
     return;
   }
-  rig.root.visible = true;
+
+  rig.nameSprite.visible = true;
+  rig.bodyGroup.rotation.x = 0;
+  rig.bodyGroup.rotation.z = 0;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+  rig.headGroup.rotation.z = 0;
+  rig.intelRing.scale.set(1, 1, 1);
 
   if (anim === 'sitting') {
     rig.bodyGroup.position.y = -0.34;
@@ -436,6 +480,8 @@ export function animateCharacterRig(
     rig.rightLeg.rotation.x = -swing;
     rig.leftArm.rotation.x = -swing * 0.72;
     rig.rightArm.rotation.x = swing * 0.72;
+    rig.leftArm.rotation.z = 0.06;
+    rig.rightArm.rotation.z = -0.06;
     rig.bodyGroup.position.y = Math.abs(Math.cos(t * freq)) * (anim === 'running' ? 0.055 : 0.025);
     rig.headGroup.rotation.x = 0.03;
     rig.headGroup.rotation.y = Math.sin(t * freq * 0.5) * 0.04;
@@ -444,12 +490,16 @@ export function animateCharacterRig(
     rig.rightLeg.rotation.x = 0;
     rig.leftArm.rotation.x = -0.3;
     rig.rightArm.rotation.x = -0.95 + Math.sin(t * 5.2) * 0.18;
+    rig.leftArm.rotation.z = 0.06;
+    rig.rightArm.rotation.z = -0.06;
     rig.headGroup.rotation.x = 0.14;
   } else if (anim === 'talking') {
     rig.leftLeg.rotation.x = 0;
     rig.rightLeg.rotation.x = 0;
     rig.leftArm.rotation.x = -0.35 + Math.sin(t * 3.8) * 0.2;
     rig.rightArm.rotation.x = -0.45 + Math.cos(t * 4.2) * 0.25;
+    rig.leftArm.rotation.z = 0.06;
+    rig.rightArm.rotation.z = -0.06;
     rig.headGroup.rotation.y = Math.sin(t * 2.1) * 0.12;
   } else {
     // Natural calm breathing idle

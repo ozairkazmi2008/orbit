@@ -9,13 +9,19 @@ export type RoomVisibility = 'public' | 'private';
 
 export type PlayerStatus = 'active' | 'captured' | 'eliminated' | 'disconnected';
 
+export const ELIMINATION_COOLDOWN_OPTIONS = [20, 30, 45, 50] as const;
+export type EliminationCooldownSec = (typeof ELIMINATION_COOLDOWN_OPTIONS)[number];
+export const ELIMINATION_RANGE_CLIENT = 3.6;
+export const ELIMINATION_RANGE_SERVER = 4.6;
+export const BODY_REPORT_RANGE_CLIENT = 3.8;
+export const BODY_REPORT_RANGE_SERVER = 4.8;
+
 export type GamePhase =
   | 'lobby'
   | 'role_reveal'
   | 'cinematic_intro'
   | 'playing'
   | 'meeting'
-  | 'capture_event'
   | 'ended';
 
 export type AnimationState =
@@ -127,10 +133,6 @@ export interface PrivateKnowledgeState {
   incomingRecruitment?: RecruitmentOffer;
   /** Tracked private recruitment offers sent by Resistance */
   sentRecruitments: RecruitmentOffer[];
-  /** Active capture decision if this player is the captured Resistance member */
-  capturePrompt?: CaptureEventPublicView;
-  /** Authorized Circle capture proposal view */
-  circleCaptureDecision?: CircleCaptureDecisionView;
   /** Faction progress bar (visible only to that faction) */
   factionProgress: number; // 0..100
   /** True only for Victor Black, Permanent Chairman of the Canada Organisation & Circles */
@@ -154,23 +156,16 @@ export interface RecruitmentOffer {
   createdAt: number;
 }
 
-export interface CaptureEventPublicView {
-  id: string;
-  capturedPlayerId: string;
-  capturedPlayerName: string;
-  expiresAt: number;
-  stage: 'awaiting_captive' | 'awaiting_circle' | 'resolved';
-}
-
-export interface CircleCaptureDecisionView {
-  eventId: string;
-  capturedPlayerId: string;
-  capturedPlayerName: string;
-  offeredDefection: boolean;
-  revealedPartnerId?: string;
-  revealedPartnerName?: string;
-  votes: Record<string, 'accept' | 'conditional' | 'reject'>;
-  expiresAt: number;
+export interface EliminatedBodyInfo {
+  playerId: string;
+  playerName: string;
+  characterId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  eliminatedAt: number;
+  reported: boolean;
 }
 
 export interface ChatMessage {
@@ -248,6 +243,7 @@ export interface RoomSettings {
   matchDurationMin: number;
   meetingDiscussionSec: number;
   meetingVotingSec: number;
+  eliminationCooldownSec: EliminationCooldownSec;
 }
 
 export interface BicycleSyncState {
@@ -384,7 +380,7 @@ export interface RoomPublicState {
   archiveUnlocked: boolean;
   matchTimerRemainingSec: number;
   meeting: MeetingState | null;
-  activeCapture: CaptureEventPublicView | null;
+  eliminatedBodies: EliminatedBodyInfo[];
   result: MatchResult | null;
   publicEvents: MatchEventLogItem[];
   mutedVoice?: boolean;
@@ -489,10 +485,7 @@ export type ClientMessage =
   | { type: 'recruitment:respond'; offerId: string; accept: boolean }
   | { type: 'recruitment:eliminate_refuser'; targetPlayerId: string }
   | { type: 'player:eliminate'; targetPlayerId: string }
-  | { type: 'capture:initiate'; targetPlayerId: string }
-  | { type: 'capture:respond'; eventId: string; choice: 'loyal' | 'defect' }
-  | { type: 'capture:circle_vote'; eventId: string; decision: 'accept' | 'conditional' | 'reject' }
-  | { type: 'meeting:call'; reason: string }
+  | { type: 'meeting:call'; reason: string; reportedPlayerId?: string }
   | { type: 'meeting:accuse'; targetPlayerId: string; note: string }
   | { type: 'meeting:vote'; targetPlayerId: string | 'skip' }
   | { type: 'player:confess_faction'; recipientId?: string }
