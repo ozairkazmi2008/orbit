@@ -213,7 +213,7 @@ export function SnapViewerModal({
       aria-label="Private ORBIT IT Snap Viewer"
       className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-6"
     >
-      <div className="orbit-camera-enter relative w-full max-w-md bg-[#13131A] border border-white/15 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+      <div className="orbit-camera-enter relative w-full max-w-md bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
         {/* Top Countdown Progress Bar */}
         {resolvedUrl && message.snapMediaKind !== 'video' && (
           <div className="h-1 w-full bg-white/15">
@@ -225,7 +225,7 @@ export function SnapViewerModal({
         )}
 
         {/* Top Sender Header */}
-        <div className="px-4 py-3 flex items-center justify-between gap-2 bg-black/40 border-b border-white/10">
+        <div className="px-4 py-3 flex items-center justify-between gap-2 bg-black/40 border-b border-[var(--border-color)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <OrbitAvatar src={senderAvatar} name={senderName} size="sm" orbitRing={false} />
             <div className="min-w-0">
@@ -248,7 +248,7 @@ export function SnapViewerModal({
 
           <div className="flex items-center gap-1.5">
             {resolvedUrl && message.snapMediaKind !== 'video' && (
-              <span className="px-2 py-1 rounded-full bg-white/10 text-white text-[11px] font-semibold tabular-nums">
+              <span className="px-2 py-1 rounded-full bg-white/10 text-[var(--text-primary)] text-[11px] font-semibold tabular-nums">
                 {remainingSec}s
               </span>
             )}
@@ -256,7 +256,7 @@ export function SnapViewerModal({
               type="button"
               onClick={() => void finalizeClose()}
               aria-label="Close snap viewer"
-              className="min-h-[40px] min-w-[40px] rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-white/10 hover:bg-white/20 text-[var(--text-primary)] flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
@@ -338,9 +338,9 @@ export function SnapViewerModal({
         </div>
 
         {/* Footer Safety & Status Bar */}
-        <div className="px-4 py-3 bg-[#181822] border-t border-white/10 flex items-center justify-between gap-2 text-xs text-white/75">
+        <div className="px-4 py-3 bg-[var(--hover-background)] border-t border-[var(--border-color)] flex items-center justify-between gap-2 text-xs text-white/75">
           <div className="inline-flex items-center gap-1.5">
-            <Eye className="w-3.5 h-3.5 text-[#FF7EB6]" />
+            <Eye className="w-3.5 h-3.5 text-[var(--accent-soft)]" />
             <span>
               {isRecipient
                 ? isViewOnce

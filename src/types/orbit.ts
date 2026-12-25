@@ -10,7 +10,8 @@ export type OrbitView =
   | 'gaming'
   | 'notifications'
   | 'profile'
-  | 'settings';
+  | 'settings'
+  | 'invite';
 
 export interface UserPublic {
   uid: string;
@@ -213,7 +214,8 @@ export type NotificationType =
   | 'community_request'
   | 'message'
   | 'snap'
-  | 'snap_screenshot';
+  | 'snap_screenshot'
+  | 'referral';
 
 export interface NotificationItem {
   id: string;
@@ -250,4 +252,74 @@ export interface Report {
   details: string;
   status: 'open';
   createdAt: Timestamp | null;
+}
+
+export type ReferralRewardKey =
+  | 'starter_badge'
+  | 'exclusive_frame'
+  | 'exclusive_theme'
+  | 'golden_creator'
+  | 'vip_decoration'
+  | 'legendary_ambassador';
+
+export type ReferralRewardType = 'badge' | 'frame' | 'theme' | 'decoration';
+
+export type ReferralChannel =
+  | 'whatsapp'
+  | 'instagram'
+  | 'telegram'
+  | 'facebook'
+  | 'copy_link'
+  | 'native_share'
+  | 'direct_invite';
+
+export interface ReferralCodeDoc {
+  code: string;
+  uid: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  visitsCount: number;
+  invitesSentCount: number;
+  totalReferrals: number;
+  verifiedReferrals: number;
+  monthKey: string;
+  monthlyVerifiedReferrals: number;
+  unlockedRewards: ReferralRewardKey[];
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface ReferralRecord {
+  refereeUid: string;
+  refereeUsername: string;
+  refereeDisplayName: string;
+  refereeAvatar: string;
+  referrerUid: string;
+  code: string;
+  monthKey: string;
+  status: 'pending' | 'verified';
+  createdAt: Timestamp | null;
+  verifiedAt: Timestamp | null;
+}
+
+export interface ReferralInviteRecord {
+  id: string;
+  referrerUid: string;
+  code: string;
+  channel: ReferralChannel;
+  targetHint: string;
+  status: 'pending' | 'accepted';
+  createdAt: Timestamp | null;
+}
+
+export interface ReferralRewardRecord {
+  id: string;
+  uid: string;
+  code: string;
+  rewardKey: ReferralRewardKey;
+  milestone: number;
+  title: string;
+  rewardType: ReferralRewardType;
+  unlockedAt: Timestamp | null;
 }

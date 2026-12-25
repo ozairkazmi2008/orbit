@@ -206,7 +206,7 @@ export function ProfileSetupWizard({
   };
 
   return (
-    <div className={isEditingExisting ? '' : 'min-h-screen bg-[#09090D] text-[#F8F8FA] py-8 px-4 sm:px-6 lg:px-8'}>
+    <div className={isEditingExisting ? '' : 'min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-8 px-4 sm:px-6 lg:px-8'}>
       <div className="max-w-5xl mx-auto">
         {!isEditingExisting && (
           <div className="flex items-center justify-between mb-6">
@@ -215,7 +215,7 @@ export function ProfileSetupWizard({
               type="button"
               disabled={saving || !isValidUsername(normalizeUsername(username)) || !displayName.trim()}
               onClick={() => void handleSave(true)}
-              className="text-sm font-medium text-[#9A98A8] hover:text-white disabled:opacity-50"
+              className="text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
             >
               Skip optional steps
             </button>
@@ -224,11 +224,11 @@ export function ProfileSetupWizard({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Form */}
-          <div className="lg:col-span-7 bg-[#13131A] border border-white/[0.08] rounded-2xl p-6 sm:p-8">
-            <h1 className="font-display text-2xl font-bold text-[#F8F8FA]">
+          <div className="lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-6 sm:p-8">
+            <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">
               {isEditingExisting ? 'Edit your profile' : 'Complete your ORBIT profile'}
             </h1>
-            <p className="mt-1 text-sm text-[#9A98A8]">
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
               Introduce yourself to the people and communities you connect with.
             </p>
 
@@ -241,10 +241,10 @@ export function ProfileSetupWizard({
             <div className="mt-6 space-y-5">
               {/* Cover & Avatar Upload */}
               <div>
-                <label className="block text-xs font-medium text-[#C6C4D2] mb-2">
+                <label className="block text-xs font-medium text-[var(--text-body)] mb-2">
                   Cover &amp; profile photograph
                 </label>
-                <div className="relative h-32 rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#231426] via-[#1B1324] to-[#13131A] overflow-hidden">
+                <div className="relative h-32 rounded-2xl border border-[var(--border-color)] bg-gradient-to-br from-[#231426] via-[#1B1324] to-[var(--bg-card)] overflow-hidden">
                   {coverUrl ? (
                     <img
                       src={resolveMediaUrl(coverUrl)}
@@ -253,11 +253,11 @@ export function ProfileSetupWizard({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-[#9A98A8]">
+                    <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-secondary)]">
                       No cover photograph selected
                     </div>
                   )}
-                  <label className="absolute right-3 bottom-3 px-3 py-1.5 rounded-xl bg-[#16161F]/90 border border-white/[0.1] text-xs font-medium text-[#F8F8FA] hover:bg-[#1E1E2A] inline-flex items-center gap-1.5 cursor-pointer">
+                  <label className="absolute right-3 bottom-3 px-3 py-1.5 rounded-xl bg-[var(--input-background)]/90 border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--hover-background)] inline-flex items-center gap-1.5 cursor-pointer">
                     {uploadingCover ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
                     {coverUrl ? 'Change cover' : 'Upload cover'}
                     <input type="file" accept="image/*" className="hidden" onChange={handleCoverUpload} />
@@ -267,7 +267,7 @@ export function ProfileSetupWizard({
                 <div className="flex items-center gap-4 mt-4">
                   <OrbitAvatar src={avatarUrl} name={displayName} size="lg" />
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#F8F8FA] inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                    <label className="px-3.5 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer transition-colors">
                       {uploadingAvatar ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
                       {avatarUrl ? 'Change photo' : 'Upload photo'}
                       <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
@@ -276,7 +276,7 @@ export function ProfileSetupWizard({
                       <button
                         type="button"
                         onClick={() => setAvatarUrl('')}
-                        className="px-3 py-2 text-xs text-[#9A98A8] hover:text-red-400"
+                        className="px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-red-400"
                       >
                         Remove
                       </button>
@@ -285,7 +285,7 @@ export function ProfileSetupWizard({
                 </div>
 
                 <div className="mt-4">
-                  <p className="text-xs font-medium text-[#C6C4D2] mb-2">Or choose avatar by vibe / personality</p>
+                  <p className="text-xs font-medium text-[var(--text-body)] mb-2">Or choose avatar by vibe / personality</p>
                   <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
                     {[
                       { label: 'Cosmic Explorer', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=cosmic' },
@@ -306,8 +306,8 @@ export function ProfileSetupWizard({
                           title={item.label}
                           className={`relative rounded-xl overflow-hidden border p-1 aspect-square transition-all ${
                             selected
-                              ? 'border-[#F43F8E] ring-2 ring-[#F43F8E]/50 bg-[#F43F8E]/15 scale-105'
-                              : 'border-white/[0.08] bg-[#16161F] hover:border-[#F43F8E]/50'
+                              ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-border)] bg-[var(--accent-tint)] scale-105'
+                              : 'border-[var(--border-color)] bg-[var(--input-background)] hover:border-[var(--accent-border)]'
                           }`}
                         >
                           <img src={item.url} alt={item.label} className="w-full h-full object-cover rounded-lg" />
@@ -320,7 +320,7 @@ export function ProfileSetupWizard({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="setup-display-name" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                  <label htmlFor="setup-display-name" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                     Display name
                   </label>
                   <input
@@ -330,15 +330,15 @@ export function ProfileSetupWizard({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="setup-username" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                  <label htmlFor="setup-username" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                     Username
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#7D7B8E]">@</span>
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[var(--text-muted)]">@</span>
                     <input
                       id="setup-username"
                       type="text"
@@ -346,10 +346,10 @@ export function ProfileSetupWizard({
                       value={username}
                       onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                       placeholder="username"
-                      className="w-full pl-8 pr-8 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                      className="w-full pl-8 pr-8 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                     <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                      {usernameStatus === 'checking' && <Loader2 className="w-4 h-4 animate-spin text-[#9A98A8]" />}
+                      {usernameStatus === 'checking' && <Loader2 className="w-4 h-4 animate-spin text-[var(--text-secondary)]" />}
                       {usernameStatus === 'available' && <Check className="w-4 h-4 text-emerald-400" />}
                       {(usernameStatus === 'taken' || usernameStatus === 'invalid') && <X className="w-4 h-4 text-red-400" />}
                     </div>
@@ -359,10 +359,10 @@ export function ProfileSetupWizard({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="setup-bio" className="block text-xs font-medium text-[#C6C4D2]">
+                  <label htmlFor="setup-bio" className="block text-xs font-medium text-[var(--text-body)]">
                     Biography
                   </label>
-                  <span className="text-[11px] text-[#9A98A8] tabular-nums">
+                  <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                     {bio.length}/{VALIDATION_LIMITS.BIO_MAX}
                   </span>
                 </div>
@@ -373,13 +373,13 @@ export function ProfileSetupWizard({
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   placeholder="Share what you care about, what you create, or what brings you to ORBIT."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none resize-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="setup-location" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                  <label htmlFor="setup-location" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                     Location (optional)
                   </label>
                   <input
@@ -389,11 +389,11 @@ export function ProfileSetupWizard({
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
                     placeholder="City, Country"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="setup-website" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                  <label htmlFor="setup-website" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                     Website (optional)
                   </label>
                   <input
@@ -403,7 +403,7 @@ export function ProfileSetupWizard({
                     value={website}
                     onChange={(e) => setWebsite(e.target.value)}
                     placeholder="https://yoursite.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -411,7 +411,7 @@ export function ProfileSetupWizard({
               {/* Interests */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-medium text-[#C6C4D2]">
+                  <label className="block text-xs font-medium text-[var(--text-body)]">
                     Interests ({interests.length}/{VALIDATION_LIMITS.INTERESTS_MAX})
                   </label>
                 </div>
@@ -425,8 +425,8 @@ export function ProfileSetupWizard({
                         onClick={() => toggleInterest(topic)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                           selected
-                            ? 'bg-[#F43F8E]/20 border-[#F43F8E] text-[#FF7EB6]'
-                            : 'bg-[#16161F] border-white/[0.08] text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]'
+                            ? 'bg-[var(--accent-tint-strong)] border-[var(--accent-primary)] text-[var(--accent-soft)]'
+                            : 'bg-[var(--input-background)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]'
                         }`}
                       >
                         {topic}
@@ -447,12 +447,12 @@ export function ProfileSetupWizard({
                       }
                     }}
                     placeholder="Add custom interest..."
-                    className="flex-1 px-3 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-xs text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddCustomInterest}
-                    className="px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#F8F8FA] inline-flex items-center gap-1 transition-colors"
+                    className="px-3.5 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add
@@ -461,9 +461,9 @@ export function ProfileSetupWizard({
               </div>
 
               {/* Date of birth with privacy control */}
-              <div className="pt-4 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+              <div className="pt-4 border-t border-[var(--border-color)] grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                 <div>
-                  <label htmlFor="setup-dob" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                  <label htmlFor="setup-dob" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                     Date of birth (optional, private by default)
                   </label>
                   <input
@@ -471,27 +471,27 @@ export function ProfileSetupWizard({
                     type="date"
                     value={dob}
                     onChange={(e) => setDob(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </div>
-                <label className="flex items-center gap-2.5 text-xs text-[#9A98A8] pb-2 cursor-pointer">
+                <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] pb-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isPrivate}
                     onChange={(e) => setIsPrivate(e.target.checked)}
-                    className="rounded border-white/[0.1] accent-[#F43F8E]"
+                    className="rounded border-[var(--border-strong)] accent-[var(--accent-primary)]"
                   />
                   Private account (only followers see private posts)
                 </label>
               </div>
             </div>
 
-            <div className="mt-7 flex items-center justify-end gap-3 pt-5 border-t border-white/[0.08]">
+            <div className="mt-7 flex items-center justify-end gap-3 pt-5 border-t border-[var(--border-color)]">
               {onCancel && (
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="px-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm font-medium text-[#E5E4EE] hover:bg-[#1E1E2A]"
+                  className="px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--hover-background)]"
                 >
                   Cancel
                 </button>
@@ -509,11 +509,11 @@ export function ProfileSetupWizard({
           </div>
 
           {/* Right Live Profile Preview */}
-          <div className="lg:col-span-5 bg-[#13131A] border border-white/[0.08] rounded-2xl overflow-hidden sticky top-6">
-            <div className="px-5 py-3 border-b border-white/[0.08] bg-[#16161F]">
-              <p className="text-xs font-medium text-[#9A98A8]">Live profile preview</p>
+          <div className="lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl overflow-hidden sticky top-6">
+            <div className="px-5 py-3 border-b border-[var(--border-color)] bg-[var(--input-background)]">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">Live profile preview</p>
             </div>
-            <div className="h-28 bg-gradient-to-br from-[#2B1228] via-[#1B1224] to-[#13131A] relative">
+            <div className="h-28 bg-gradient-to-br from-[#2B1228] via-[#1B1224] to-[var(--bg-card)] relative">
               {coverUrl && (
                 <img
                   src={resolveMediaUrl(coverUrl)}
@@ -527,17 +527,17 @@ export function ProfileSetupWizard({
               <div className="-mt-9 mb-3">
                 <OrbitAvatar src={avatarUrl} name={displayName} size="lg" />
               </div>
-              <h2 className="font-display text-lg font-bold text-[#F8F8FA] truncate">
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)] truncate">
                 {displayName.trim() || 'Your Display Name'}
               </h2>
-              <p className="text-sm text-[#9A98A8]">
+              <p className="text-sm text-[var(--text-secondary)]">
                 @{normalizeUsername(username) || 'username'}
               </p>
-              <p className="mt-3 text-sm text-[#E5E4EE] leading-relaxed whitespace-pre-wrap">
+              <p className="mt-3 text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap">
                 {bio.trim() || 'Your biography will appear here once you add it.'}
               </p>
               {(location.trim() || website.trim()) && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[#9A98A8]">
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
                   {location.trim() && (
                     <span className="inline-flex items-center gap-1">
                       <MapPin className="w-3.5 h-3.5" />
@@ -545,7 +545,7 @@ export function ProfileSetupWizard({
                     </span>
                   )}
                   {website.trim() && (
-                    <span className="inline-flex items-center gap-1 text-[#FF7EB6]">
+                    <span className="inline-flex items-center gap-1 text-[var(--accent-soft)]">
                       <Globe className="w-3.5 h-3.5" />
                       {website.trim()}
                     </span>
@@ -553,9 +553,9 @@ export function ProfileSetupWizard({
                 </div>
               )}
               {interests.length > 0 && (
-                <div className="mt-4 pt-4 border-t border-white/[0.08]">
-                  <p className="text-xs font-medium text-[#9A98A8] mb-1.5">Interests</p>
-                  <p className="text-xs text-[#F8F8FA] leading-relaxed">
+                <div className="mt-4 pt-4 border-t border-[var(--border-color)]">
+                  <p className="text-xs font-medium text-[var(--text-secondary)] mb-1.5">Interests</p>
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                     {interests.join(' · ')}
                   </p>
                 </div>

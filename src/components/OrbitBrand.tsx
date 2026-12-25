@@ -18,7 +18,7 @@ export function OrbitLogoMark({ size = 28 }: { size?: number }) {
           <stop offset="100%" stopColor="#EC2678" />
         </linearGradient>
       </defs>
-      <circle cx="18" cy="18" r="15.5" stroke="#F43F8E" strokeWidth="1.4" strokeOpacity="0.28" />
+      <circle cx="18" cy="18" r="15.5" stroke="var(--accent-primary)" strokeWidth="1.4" strokeOpacity="0.28" />
       <ellipse
         cx="18"
         cy="18"
@@ -52,7 +52,7 @@ export function OrbitWordmark({
     <span className="relative inline-flex items-baseline select-none">
       {showSwoosh && (
         <svg
-          className="pointer-events-none absolute -top-2.5 -left-1 w-14 h-5 text-[#FF6AA8]/65"
+          className="pointer-events-none absolute -top-2.5 -left-1 w-14 h-5 text-[var(--accent-soft)]"
           viewBox="0 0 64 20"
           fill="none"
           aria-hidden="true"
@@ -63,13 +63,13 @@ export function OrbitWordmark({
             strokeWidth="1.5"
             strokeLinecap="round"
           />
-          <circle cx="26" cy="5.5" r="1.5" fill="#FF8FB8" />
+          <circle cx="26" cy="5.5" r="1.5" fill="var(--accent-soft)" />
         </svg>
       )}
-      <span className={`font-display font-extrabold tracking-tight text-white leading-none ${sizeClass}`}>
+      <span className={`font-display font-extrabold tracking-tight text-[var(--text-primary)] leading-none ${sizeClass}`}>
         orbit
       </span>
-      <span className={`font-display font-extrabold text-[#F43F8E] leading-none ${sizeClass}`}>
+      <span className={`font-display font-extrabold text-[var(--accent-primary)] leading-none ${sizeClass}`}>
         .
       </span>
     </span>
@@ -126,7 +126,7 @@ export function OrbitItCameraLogo({
         </filter>
       </defs>
 
-      <circle cx="32" cy="32" r="22" fill="#F43F8E" fillOpacity="0.14" />
+      <circle cx="32" cy="32" r="22" fill="var(--accent-primary)" fillOpacity="0.14" />
 
       <g className={animated ? 'orbit-ring-spin' : undefined}>
         <g transform="rotate(-24 32 32)">
@@ -190,7 +190,7 @@ export function OrbitItCameraLogo({
             strokeWidth="2.8"
             strokeLinecap="round"
           />
-          <circle cx="57.2" cy="34.3" r="2.6" fill="#FFB8D6" stroke="#F43F8E" strokeWidth="1" />
+          <circle cx="57.2" cy="34.3" r="2.6" fill="#FFB8D6" stroke="var(--accent-primary)" strokeWidth="1" />
         </g>
       </g>
       <g className={animated ? 'orbit-ring-spin-reverse' : undefined}>
@@ -244,14 +244,14 @@ export function OrbitAvatar({
   const showImg = Boolean(resolvedSrc) && !imgFailed;
 
   const ringClass = hasStoryRing
-    ? 'ring-2 ring-[#F43F8E] ring-offset-2 ring-offset-[#09090D]'
+    ? 'ring-2 ring-[var(--accent-primary)] ring-offset-2 ring-offset-[var(--bg-primary)]'
     : orbitRing
-      ? 'ring-2 ring-[#F43F8E]/55 ring-offset-2 ring-offset-[#09090D]'
-      : 'border border-white/10';
+      ? 'ring-2 ring-[var(--accent-border)] ring-offset-2 ring-offset-[var(--bg-primary)]'
+      : 'border border-[var(--border-color)]';
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center rounded-full shrink-0 bg-[#1B1B26] text-[#9A98A8] overflow-hidden ${SIZE_CLASSES[size]} ${ringClass} ${className}`}
+      className={`relative inline-flex items-center justify-center rounded-full shrink-0 bg-[var(--bg-card-elevated)] text-[var(--text-secondary)] overflow-hidden ${SIZE_CLASSES[size]} ${ringClass} ${className}`}
     >
       {showImg ? (
         <img
@@ -265,10 +265,10 @@ export function OrbitAvatar({
         <UserIcon
           className={
             size === 'xl'
-              ? 'w-9 h-9 text-[#FF6AA8]/75'
+              ? 'w-9 h-9 text-[var(--accent-soft)]'
               : size === 'lg'
-                ? 'w-6 h-6 text-[#FF6AA8]/75'
-                : 'w-4 h-4 text-[#FF6AA8]/75'
+                ? 'w-6 h-6 text-[var(--accent-soft)]'
+                : 'w-4 h-4 text-[var(--accent-soft)]'
           }
           strokeWidth={1.75}
         />
@@ -286,12 +286,12 @@ interface EmptyStateProps {
 
 export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-6 bg-[#13131A] border border-white/[0.08] rounded-3xl shadow-[0_16px_40px_-16px_rgba(0,0,0,0.75)]">
-      <div className="w-16 h-16 mb-5 rounded-full bg-[#F43F8E]/15 border border-[#F43F8E]/30 flex items-center justify-center">
+    <div className="flex flex-col items-center justify-center text-center py-12 px-6 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl shadow-[0_16px_40px_-16px_rgba(0,0,0,0.75)]">
+      <div className="w-16 h-16 mb-5 rounded-full bg-[var(--accent-tint)] border border-[var(--accent-border)] flex items-center justify-center">
         <OrbitLogoMark size={32} />
       </div>
-      <h3 className="font-display text-lg font-semibold text-white text-balance">{title}</h3>
-      <p className="mt-1.5 text-sm text-[#9A98A8] max-w-sm leading-relaxed">{description}</p>
+      <h3 className="font-display text-lg font-semibold text-[var(--text-primary)] text-balance">{title}</h3>
+      <p className="mt-1.5 text-sm text-[var(--text-secondary)] max-w-sm leading-relaxed">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

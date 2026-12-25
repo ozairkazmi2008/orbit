@@ -62,7 +62,7 @@ export function PostComposer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5"
+      className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 sm:p-5"
     >
       <div className="flex items-start gap-3.5">
         <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="md" />
@@ -83,15 +83,15 @@ export function PostComposer({
                     ? `Share a thought or question with ${community.name}...`
                     : "What's on your mind? Share a thought, feeling, opinion, or experience...")
             }
-            className="w-full text-[15px] text-[#F8F8FA] placeholder:text-[#7D7B8E] bg-transparent border-0 focus:outline-none resize-none leading-relaxed"
+            className="w-full text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent border-0 focus:outline-none resize-none leading-relaxed"
           />
 
           {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
 
-          <div className="mt-3 pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+          <div className="mt-3 pt-3 border-t border-[var(--border-color)] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9A98A8]">
-                <MessageSquarePlus className="w-4 h-4 text-[#FF7EB6]" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                <MessageSquarePlus className="w-4 h-4 text-[var(--accent-soft)]" />
                 <span>Use #hashtags or @mentions</span>
               </span>
 
@@ -100,7 +100,7 @@ export function PostComposer({
                   aria-label="Post visibility"
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as 'public' | 'followers')}
-                  className="ml-1 px-2.5 py-1.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-xs font-medium text-[#E5E4EE] focus:outline-none"
+                  className="ml-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-xs font-medium text-[var(--text-primary)] focus:outline-none"
                 >
                   <option value="public">Public</option>
                   <option value="followers">Followers only</option>
@@ -109,7 +109,7 @@ export function PostComposer({
             </div>
 
             <div className="flex items-center gap-3">
-              <span className="text-[11px] text-[#9A98A8] tabular-nums">
+              <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                 {content.length}/{VALIDATION_LIMITS.POST_CONTENT_MAX}
               </span>
               <button

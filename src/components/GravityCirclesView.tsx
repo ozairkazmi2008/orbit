@@ -72,7 +72,7 @@ function getCategoryVisualStyle(category: string): {
   if (lower.includes('gam')) {
     return {
       gradient: 'from-[#2A1635] via-[#1D132B] to-[#0E0E14]',
-      glow: 'bg-[#F43F8E]/30',
+      glow: 'bg-[var(--accent-tint-strong)]',
       Icon: Gamepad2,
     };
   }
@@ -120,7 +120,7 @@ function getCategoryVisualStyle(category: string): {
   }
   return {
     gradient: 'from-[#251524] via-[#16141E] to-[#0E0E14]',
-    glow: 'bg-[#F43F8E]/25',
+    glow: 'bg-[var(--accent-tint-strong)]',
     Icon: Sparkles,
   };
 }
@@ -316,13 +316,13 @@ export function GravityCirclesView({
         <button
           type="button"
           onClick={() => onSelectCommunity(null)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A98A8] hover:text-[#FF8FB8] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--accent-soft)] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           All Communities
         </button>
 
-        <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl overflow-hidden shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
+        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl overflow-hidden shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
           <div className={`h-44 bg-gradient-to-br ${visual.gradient} relative`}>
             {selectedCommunity.coverUrl ? (
               <img
@@ -337,21 +337,21 @@ export function GravityCirclesView({
                 <CatIcon className="w-12 h-12 text-[#FF8FB8]/75 relative z-10" />
               </div>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#13131A] via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-card)] via-transparent to-transparent" />
           </div>
 
           <div className="p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="font-display text-2xl font-bold text-white">
+                  <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">
                     {selectedCommunity.name}
                   </h1>
                   {selectedCommunity.isPrivate && (
-                    <Lock className="w-4 h-4 text-[#9A98A8]" aria-label="Private community" />
+                    <Lock className="w-4 h-4 text-[var(--text-secondary)]" aria-label="Private community" />
                   )}
                 </div>
-                <p className="mt-1 text-xs text-[#9A98A8] tabular-nums">
+                <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
                   {selectedCommunity.category} · {selectedCommunity.membersCount}{' '}
                   {selectedCommunity.membersCount === 1 ? 'member' : 'members'} ·{' '}
                   {selectedCommunity.postsCount} {selectedCommunity.postsCount === 1 ? 'post' : 'posts'}
@@ -364,7 +364,7 @@ export function GravityCirclesView({
                     <button
                       type="button"
                       onClick={() => void leaveCommunity(selectedCommunity, currentUser.uid, true)}
-                      className="px-4 py-2 rounded-2xl border border-white/10 bg-[#1A1A24] text-xs font-semibold text-white hover:bg-red-500/15 hover:text-red-300 hover:border-red-500/30 transition-colors"
+                      className="px-4 py-2 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card-elevated)] text-xs font-semibold text-white hover:bg-red-500/15 hover:text-red-300 hover:border-red-500/30 transition-colors"
                     >
                       Leave community
                     </button>
@@ -372,7 +372,7 @@ export function GravityCirclesView({
                     <button
                       type="button"
                       onClick={() => void leaveCommunity(selectedCommunity, currentUser.uid, false)}
-                      className="px-4 py-2 rounded-2xl border border-white/10 bg-[#1A1A24] text-xs font-medium text-[#9A98A8]"
+                      className="px-4 py-2 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card-elevated)] text-xs font-medium text-[var(--text-secondary)]"
                     >
                       Request pending · Cancel
                     </button>
@@ -400,9 +400,9 @@ export function GravityCirclesView({
             </p>
 
             {selectedCommunity.rules && (
-              <div className="mt-5 pt-4 border-t border-white/[0.08]">
-                <h2 className="text-xs font-semibold text-white mb-1.5">Community guidelines</h2>
-                <p className="text-xs text-[#9A98A8] whitespace-pre-wrap leading-relaxed">
+              <div className="mt-5 pt-4 border-t border-[var(--border-color)]">
+                <h2 className="text-xs font-semibold text-[var(--text-primary)] mb-1.5">Community guidelines</h2>
+                <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">
                   {selectedCommunity.rules}
                 </p>
               </div>
@@ -412,8 +412,8 @@ export function GravityCirclesView({
 
         {/* Owner Membership Request Queue */}
         {isOwner && pendingRequests.length > 0 && (
-          <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5">
-            <h2 className="font-display text-sm font-bold text-white mb-3">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-5">
+            <h2 className="font-display text-sm font-bold text-[var(--text-primary)] mb-3">
               Pending membership requests ({pendingRequests.length})
             </h2>
             <div className="space-y-2.5">
@@ -422,15 +422,15 @@ export function GravityCirclesView({
                 return (
                   <div
                     key={req.userId}
-                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#1A1A24]"
+                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--bg-card-elevated)]"
                   >
                     <div className="flex items-center gap-2.5">
                       <OrbitAvatar src={u?.avatarUrl} name={u?.displayName || ''} size="sm" orbitRing={false} />
                       <div>
-                        <p className="text-xs font-semibold text-white">
+                        <p className="text-xs font-semibold text-[var(--text-primary)]">
                           {u?.displayName || 'Member'}
                         </p>
-                        <p className="text-[11px] text-[#9A98A8]">@{u?.username || req.userId}</p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">@{u?.username || req.userId}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -449,7 +449,7 @@ export function GravityCirclesView({
                         onClick={() =>
                           void rejectMemberRequest(selectedCommunity.id, req.userId)
                         }
-                        className="px-3 py-1.5 rounded-xl border border-white/10 bg-[#13131A] text-xs font-medium text-[#9A98A8] hover:text-white"
+                        className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         Decline
                       </button>
@@ -467,7 +467,7 @@ export function GravityCirclesView({
             {isActiveMember && !isGuest ? (
               <PostComposer currentUser={currentUser} community={selectedCommunity} />
             ) : (
-              <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5 text-sm text-[#9A98A8]">
+              <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-5 text-sm text-[var(--text-secondary)]">
                 {selectedCommunity.isPrivate
                   ? 'Join this private community to view and publish discussions.'
                   : isGuest
@@ -500,12 +500,12 @@ export function GravityCirclesView({
           </div>
 
           {/* Members Column */}
-          <div className="lg:col-span-4 bg-[#13131A] border border-white/[0.08] rounded-3xl p-5">
-            <h2 className="font-display text-sm font-bold text-white mb-3">
+          <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-5">
+            <h2 className="font-display text-sm font-bold text-[var(--text-primary)] mb-3">
               Members ({activeMembers.length})
             </h2>
             {loadingCircle ? (
-              <p className="text-xs text-[#9A98A8]">Loading members...</p>
+              <p className="text-xs text-[var(--text-secondary)]">Loading members...</p>
             ) : (
               <div className="space-y-2 max-h-96 overflow-y-auto">
                 {activeMembers.map((m) => {
@@ -515,21 +515,21 @@ export function GravityCirclesView({
                       key={m.userId}
                       type="button"
                       onClick={() => onOpenProfile(m.userId)}
-                      className="w-full flex items-center justify-between gap-2.5 p-2 rounded-2xl hover:bg-white/[0.04] text-left transition-colors"
+                      className="w-full flex items-center justify-between gap-2.5 p-2 rounded-2xl hover:bg-[var(--subtle-overlay)] text-left transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <OrbitAvatar src={u?.avatarUrl} name={u?.displayName || ''} size="xs" orbitRing={false} />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">
+                          <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
                             {u?.displayName || 'Member'}
                           </p>
-                          <p className="text-[11px] text-[#9A98A8] truncate">
+                          <p className="text-[11px] text-[var(--text-secondary)] truncate">
                             @{u?.username || m.userId}
                           </p>
                         </div>
                       </div>
                       {m.role === 'owner' && (
-                        <span className="text-[11px] font-semibold text-[#FF8FB8] shrink-0">Owner</span>
+                        <span className="text-[11px] font-semibold text-[var(--accent-soft)] shrink-0">Owner</span>
                       )}
                     </button>
                   );
@@ -545,13 +545,13 @@ export function GravityCirclesView({
   // COMMUNITIES GRID VIEW (Matching Screen 3!)
   return (
     <div className="orbit-fade-up space-y-5">
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5 sm:p-6 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)] space-y-4">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-5 sm:p-6 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)] space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-extrabold tracking-tight text-white">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
               Communities
             </h1>
-            <p className="text-xs text-[#9A98A8] mt-0.5">
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
               Join communities, share thoughts
             </p>
           </div>
@@ -563,8 +563,8 @@ export function GravityCirclesView({
               aria-label="Search communities"
               className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
                 showSearch
-                  ? 'border-[#F43F8E] bg-[#F43F8E]/15 text-[#FF8FB8]'
-                  : 'border-white/[0.08] bg-[#1A1A24] text-[#9A98A8] hover:text-white'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--accent-soft)]'
+                  : 'border-[var(--border-color)] bg-[var(--bg-card-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Search className="w-4 h-4" />
@@ -596,7 +596,7 @@ export function GravityCirclesView({
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0 ${
                 categoryFilter === cat
                   ? 'orbit-gradient-btn text-white'
-                  : 'bg-[#1B1B26] border border-white/[0.07] text-[#9A98A8] hover:text-white'
+                  : 'bg-[var(--bg-card-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {cat}
@@ -607,24 +607,24 @@ export function GravityCirclesView({
         {showSearch && (
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#FF6AA8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--accent-soft)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search communities by name or topic..."
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-white/[0.08] bg-[#0D0D13] text-sm text-white placeholder:text-[#9A98A8]/70 focus:border-[#F43F8E] focus:outline-none"
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-sidebar)] text-sm text-white placeholder:text-[var(--text-secondary)]/70 focus:border-[var(--accent-primary)] focus:outline-none"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-1 p-1 bg-[#0D0D13] border border-white/[0.07] rounded-2xl shrink-0">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-2xl shrink-0">
               <button
                 type="button"
                 onClick={() => setMembershipFilter('all')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                   membershipFilter === 'all'
-                    ? 'bg-[#1E1E2B] text-white'
-                    : 'text-[#9A98A8] hover:text-white'
+                    ? 'bg-[#1E1E2B] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 All ({communities.length})
@@ -640,8 +640,8 @@ export function GravityCirclesView({
                 }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                   membershipFilter === 'joined'
-                    ? 'bg-[#1E1E2B] text-[#FF8FB8]'
-                    : 'text-[#9A98A8] hover:text-white'
+                    ? 'bg-[#1E1E2B] text-[var(--accent-soft)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Joined ({joinedCommunityIds.size})
@@ -701,7 +701,7 @@ export function GravityCirclesView({
                     onSelectCommunity(circle.id);
                   }
                 }}
-                className="relative aspect-[4/4.4] rounded-3xl overflow-hidden bg-[#15151E] border border-white/[0.08] hover:border-[#F43F8E]/50 transition-all flex flex-col justify-between cursor-pointer group text-left shadow-[0_12px_32px_-16px_rgba(0,0,0,0.8)]"
+                className="relative aspect-[4/4.4] rounded-3xl overflow-hidden bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:border-[var(--accent-border)] transition-all flex flex-col justify-between cursor-pointer group text-left shadow-[0_12px_32px_-16px_rgba(0,0,0,0.8)]"
               >
                 {/* Cover Photo or Category Atmospheric Gradient */}
                 {circle.coverUrl ? (
@@ -721,7 +721,7 @@ export function GravityCirclesView({
                 )}
 
                 {/* Bottom Scrim */}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#09090D] via-[#09090D]/45 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-primary)] via-[var(--bg-primary)]/45 to-transparent" />
 
                 {/* Top Category / Privacy Marker */}
                 <div className="relative z-10 p-3 flex items-center justify-between gap-1">
@@ -734,7 +734,7 @@ export function GravityCirclesView({
                 {/* Bottom Info + Join CTA (Matching Screen 3!) */}
                 <div className="relative z-10 p-3.5 sm:p-4 mt-auto flex items-end justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <h2 className="font-display text-sm sm:text-base font-bold text-white group-hover:text-[#FF8FB8] truncate transition-colors">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-soft)] truncate transition-colors">
                       {circle.name}
                     </h2>
                     <p className="text-[11px] text-[#B8B6C6] mt-0.5 tabular-nums truncate">
@@ -748,9 +748,9 @@ export function GravityCirclesView({
                     onClick={(e) => void handleQuickJoinToggle(e, circle)}
                     className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-all disabled:opacity-60 ${
                       isOwner
-                        ? 'bg-white/15 text-white border border-white/15'
+                        ? 'bg-white/15 text-[var(--text-primary)] border border-[var(--border-strong)]'
                         : isJoined
-                          ? 'bg-white/15 text-[#FF8FB8] border border-[#F43F8E]/40 hover:bg-white/20'
+                          ? 'bg-white/15 text-[var(--accent-soft)] border border-[var(--accent-border)] hover:bg-white/20'
                           : 'orbit-gradient-btn text-white'
                     }`}
                   >
@@ -774,14 +774,14 @@ export function GravityCirclesView({
       {/* Create Community Modal */}
       {creating && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14141D] border border-white/10 rounded-3xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+          <div className="bg-[var(--bg-sidebar)] border border-[var(--border-color)] rounded-3xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-display text-lg font-bold text-white">Create Community</h2>
               <button
                 type="button"
                 aria-label="Close"
                 onClick={() => setCreating(false)}
-                className="p-1.5 rounded-xl text-[#9A98A8] hover:text-white hover:bg-white/[0.06]"
+                className="p-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--subtle-overlay-strong)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -794,7 +794,7 @@ export function GravityCirclesView({
             )}
 
             <form onSubmit={handleCreateCircle} className="space-y-4">
-              <div className="relative h-28 rounded-2xl border border-white/10 bg-[#0D0D13] overflow-hidden">
+              <div className="relative h-28 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-sidebar)] overflow-hidden">
                 {coverUrl ? (
                   <img
                     src={resolveMediaUrl(coverUrl)}
@@ -803,11 +803,11 @@ export function GravityCirclesView({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-xs text-[#9A98A8]">
+                  <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-secondary)]">
                     Optional cover image
                   </div>
                 )}
-                <label className="absolute right-3 bottom-3 px-3 py-1.5 rounded-xl bg-[#1A1A24] border border-white/15 text-xs font-medium text-white hover:bg-[#242432] inline-flex items-center gap-1.5 cursor-pointer">
+                <label className="absolute right-3 bottom-3 px-3 py-1.5 rounded-xl bg-[var(--bg-card-elevated)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] hover:bg-[#242432] inline-flex items-center gap-1.5 cursor-pointer">
                   {uploadingCover ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
                   Upload cover
                   <input type="file" accept="image/*" className="hidden" onChange={handleCoverUpload} />
@@ -815,7 +815,7 @@ export function GravityCirclesView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-white mb-1.5">Community name</label>
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1.5">Community name</label>
                 <input
                   type="text"
                   required
@@ -823,16 +823,16 @@ export function GravityCirclesView({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Student Corner or Tech Talk"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 bg-[#0D0D13] text-sm text-white focus:border-[#F43F8E] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-sidebar)] text-sm text-white focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-white mb-1.5">Category</label>
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1.5">Category</label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 text-sm text-white bg-[#0D0D13] focus:border-[#F43F8E] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[var(--border-color)] text-sm text-[var(--text-primary)] bg-[var(--bg-sidebar)] focus:border-[var(--accent-primary)] focus:outline-none"
                 >
                   {COMMUNITY_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -843,7 +843,7 @@ export function GravityCirclesView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-white mb-1.5">Description</label>
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1.5">Description</label>
                 <textarea
                   rows={3}
                   required
@@ -851,37 +851,37 @@ export function GravityCirclesView({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="What is this community about?"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 bg-[#0D0D13] text-sm text-white focus:border-[#F43F8E] focus:outline-none resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-sidebar)] text-sm text-white focus:border-[var(--accent-primary)] focus:outline-none resize-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-white mb-1.5">Guidelines (optional)</label>
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1.5">Guidelines (optional)</label>
                 <textarea
                   rows={2}
                   maxLength={VALIDATION_LIMITS.COMMUNITY_RULES_MAX}
                   value={rules}
                   onChange={(e) => setRules(e.target.value)}
                   placeholder="Community guidelines for members..."
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-white/10 bg-[#0D0D13] text-sm text-white focus:border-[#F43F8E] focus:outline-none resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-sidebar)] text-sm text-white focus:border-[var(--accent-primary)] focus:outline-none resize-none"
                 />
               </div>
 
-              <label className="flex items-center gap-2.5 text-xs text-[#9A98A8] cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isPrivate}
                   onChange={(e) => setIsPrivate(e.target.checked)}
-                  className="accent-[#F43F8E]"
+                  className="accent-[var(--accent-primary)]"
                 />
                 Private community (members require owner approval to join)
               </label>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.08]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-color)]">
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="px-4 py-2 rounded-2xl border border-white/10 text-xs font-medium text-[#9A98A8] hover:text-white"
+                  className="px-4 py-2 rounded-2xl border border-[var(--border-color)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   Cancel
                 </button>

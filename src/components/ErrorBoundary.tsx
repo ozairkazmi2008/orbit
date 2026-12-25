@@ -26,13 +26,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       }
 
       return (
-        <div className="min-h-screen bg-[#09090D] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#13131A] border border-white/[0.08] rounded-2xl p-6 text-center shadow-2xl">
-            <div className="w-11 h-11 rounded-full bg-[#F43F8E]/15 text-[#FF7EB6] flex items-center justify-center mx-auto mb-4">
+        <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-6 text-center shadow-2xl">
+            <div className="w-11 h-11 rounded-full bg-[var(--accent-tint)] text-[var(--accent-soft)] flex items-center justify-center mx-auto mb-4">
               <AlertCircle className="w-5 h-5" />
             </div>
-            <h2 className="font-display text-lg font-semibold text-[#F8F8FA]">Something went wrong</h2>
-            <p className="mt-2 text-sm text-[#9A98A8] break-words">{friendly}</p>
+            <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">Something went wrong</h2>
+            <p className="mt-2 text-sm text-[var(--text-secondary)] break-words">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}

@@ -3,6 +3,7 @@ import {
   AtSign,
   Camera,
   CheckCheck,
+  Gift,
   Heart,
   Mail,
   MessageCircle,
@@ -22,6 +23,7 @@ interface NotificationsViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
   onOpenConversation: (conversationId: string) => void;
+  onOpenInvite?: () => void;
 }
 
 export function NotificationsView({
@@ -31,13 +33,14 @@ export function NotificationsView({
   onOpenProfile,
   onOpenCommunity,
   onOpenConversation,
+  onOpenInvite,
 }: NotificationsViewProps) {
   if (isGuest) {
     return (
       <div className="space-y-4">
-        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5">
-          <h1 className="font-display text-xl font-bold text-[#F8F8FA]">Notifications</h1>
-          <p className="text-xs text-[#9A98A8] mt-0.5">
+        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5">
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">Notifications</h1>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Real-time updates from your Orbit and Communities.
           </p>
         </div>
@@ -63,25 +66,27 @@ export function NotificationsView({
   const getLabelAndIcon = (item: NotificationItem) => {
     switch (item.type) {
       case 'follow':
-        return { text: 'started following you', icon: <UserPlus className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'started following you', icon: <UserPlus className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'like':
-        return { text: 'liked your post', icon: <Heart className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'liked your post', icon: <Heart className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'comment':
-        return { text: 'commented on your post', icon: <MessageCircle className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'commented on your post', icon: <MessageCircle className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'reply':
-        return { text: 'replied to your comment', icon: <MessageCircle className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'replied to your comment', icon: <MessageCircle className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'mention':
-        return { text: 'mentioned you', icon: <AtSign className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'mentioned you', icon: <AtSign className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'community_request':
-        return { text: 'requested to join your community', icon: <Users className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'requested to join your community', icon: <Users className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'community_invite':
-        return { text: 'approved your community request', icon: <Users className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'approved your community request', icon: <Users className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'message':
-        return { text: 'sent you a private message', icon: <Mail className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'sent you a private message', icon: <Mail className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'snap':
-        return { text: 'sent you an ORBIT IT Snap', icon: <Camera className="w-3.5 h-3.5 text-[#FF7EB6]" /> };
+        return { text: 'sent you an ORBIT IT Snap', icon: <Camera className="w-3.5 h-3.5 text-[var(--accent-soft)]" /> };
       case 'snap_screenshot':
         return { text: 'took a screenshot of your Snap', icon: <ShieldAlert className="w-3.5 h-3.5 text-amber-400" /> };
+      case 'referral':
+        return { text: 'joined ORBIT using your invite link!', icon: <Gift className="w-3.5 h-3.5 text-emerald-400" /> };
     }
   };
 
@@ -93,6 +98,8 @@ export function NotificationsView({
       onOpenCommunity(item.targetId);
     } else if (item.type === 'message' || item.type === 'snap' || item.type === 'snap_screenshot') {
       onOpenConversation(item.targetId);
+    } else if (item.type === 'referral' && onOpenInvite) {
+      onOpenInvite();
     } else {
       onOpenProfile(item.actorId);
     }
@@ -100,10 +107,10 @@ export function NotificationsView({
 
   return (
     <div className="space-y-4">
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-3">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5 flex items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold text-[#F8F8FA]">Notifications</h1>
-          <p className="text-xs text-[#9A98A8] mt-0.5">
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">Notifications</h1>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Real-time updates from your Orbit and Communities.
           </p>
         </div>
@@ -111,9 +118,9 @@ export function NotificationsView({
           <button
             type="button"
             onClick={() => void markAllNotificationsRead(unreadIds)}
-            className="px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#E5E4EE] inline-flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5"
           >
-            <CheckCheck className="w-3.5 h-3.5 text-[#FF7EB6]" />
+            <CheckCheck className="w-3.5 h-3.5 text-[var(--accent-soft)]" />
             Mark all read
           </button>
         )}
@@ -125,14 +132,14 @@ export function NotificationsView({
           description="When someone follows you, reacts to your posts, or sends a message, you'll see it here."
         />
       ) : (
-        <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl divide-y divide-white/[0.08] overflow-hidden">
+        <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl divide-y divide-[var(--border-subtle)] overflow-hidden">
           {notifications.map((item) => {
             const { text, icon } = getLabelAndIcon(item);
             return (
               <div
                 key={item.id}
                 className={`p-4 flex items-start justify-between gap-3 transition-colors ${
-                  item.read ? 'bg-[#13131A]' : 'bg-[#F43F8E]/10'
+                  item.read ? 'bg-[var(--bg-card)]' : 'bg-[var(--accent-tint)]'
                 }`}
               >
                 <button
@@ -142,14 +149,14 @@ export function NotificationsView({
                 >
                   <OrbitAvatar src={item.actorAvatar} name={item.actorName} size="sm" orbitRing={false} />
                   <div className="min-w-0">
-                    <p className="text-sm text-[#F8F8FA] leading-snug">
+                    <p className="text-sm text-[var(--text-primary)] leading-snug">
                       <span className="font-semibold">{item.actorName}</span>{' '}
-                      <span className="text-[#9A98A8]">{text}</span>
+                      <span className="text-[var(--text-secondary)]">{text}</span>
                     </p>
                     {item.targetPreview && (
-                      <p className="mt-1 text-xs text-[#9A98A8] line-clamp-1">{item.targetPreview}</p>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-1">{item.targetPreview}</p>
                     )}
-                    <p className="mt-1 text-[11px] text-[#9A98A8] inline-flex items-center gap-1.5">
+                    <p className="mt-1 text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1.5">
                       {icon}
                       <span>{formatRelativeTime(item.createdAt ? item.createdAt.toDate() : null)}</span>
                     </p>
@@ -159,7 +166,7 @@ export function NotificationsView({
                 <button
                   type="button"
                   onClick={() => void markNotificationRead(item.id, !item.read)}
-                  className="text-[11px] font-medium text-[#FF7EB6] hover:underline shrink-0"
+                  className="text-[11px] font-medium text-[var(--accent-soft)] hover:underline shrink-0"
                 >
                   {item.read ? 'Mark unread' : 'Mark read'}
                 </button>

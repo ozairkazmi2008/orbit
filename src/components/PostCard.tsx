@@ -226,7 +226,7 @@ export function PostCard({
             key={idx}
             type="button"
             onClick={() => onSearchTag?.(tag)}
-            className="text-[#FF7EB6] hover:underline font-medium"
+            className="text-[var(--accent-soft)] hover:underline font-medium"
           >
             {part}
           </button>
@@ -234,7 +234,7 @@ export function PostCard({
       }
       if (part.startsWith('@') && part.length > 1) {
         return (
-          <span key={idx} className="text-[#FF7EB6] font-medium">
+          <span key={idx} className="text-[var(--accent-soft)] font-medium">
             {part}
           </span>
         );
@@ -256,7 +256,7 @@ export function PostCard({
   const resolvedPostMediaUrl = resolveMediaUrl(post.mediaUrl);
 
   return (
-    <article className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5 transition-colors">
+    <article className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 sm:p-5 transition-colors">
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -272,13 +272,13 @@ export function PostCard({
               <button
                 type="button"
                 onClick={() => onOpenProfile(post.authorId)}
-                className="font-display text-sm font-semibold text-[#F8F8FA] hover:text-[#FF7EB6] truncate"
+                className="font-display text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-soft)] truncate"
               >
                 {post.authorName}
               </button>
-              <span className="text-xs text-[#9A98A8] truncate">@{post.authorUsername}</span>
+              <span className="text-xs text-[var(--text-secondary)] truncate">@{post.authorUsername}</span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-[#9A98A8] mt-0.5 flex-wrap">
+            <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
               <span>{formatRelativeTime(createdDate)}</span>
               {post.communityName && post.communityId && (
                 <>
@@ -286,7 +286,7 @@ export function PostCard({
                   <button
                     type="button"
                     onClick={() => onOpenCommunity?.(post.communityId)}
-                    className="text-[#FF7EB6] hover:underline font-medium"
+                    className="text-[var(--accent-soft)] hover:underline font-medium"
                   >
                     {post.communityName}
                   </button>
@@ -308,12 +308,12 @@ export function PostCard({
             type="button"
             aria-label="Post options"
             onClick={() => setMenuOpen((o) => !o)}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 mt-1 w-48 bg-[#181822] border border-white/[0.1] rounded-xl shadow-2xl py-1.5 z-20">
+            <div className="absolute right-0 mt-1 w-48 bg-[var(--hover-background)] border border-[var(--border-strong)] rounded-xl shadow-2xl py-1.5 z-20">
               {isOwner ? (
                 <>
                   <button
@@ -323,7 +323,7 @@ export function PostCard({
                       setEditContent(post.content);
                       setMenuOpen(false);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#F8F8FA] hover:bg-[#222230] flex items-center gap-2"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--active-surface)] flex items-center gap-2"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     Edit post
@@ -349,7 +349,7 @@ export function PostCard({
                       }
                       onReportPost(post);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#F8F8FA] hover:bg-[#222230] flex items-center gap-2"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--active-surface)] flex items-center gap-2"
                   >
                     <Flag className="w-3.5 h-3.5" />
                     Report post
@@ -364,7 +364,7 @@ export function PostCard({
                       }
                       void muteUser(currentUser.uid, post.authorId);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#F8F8FA] hover:bg-[#222230] flex items-center gap-2"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--active-surface)] flex items-center gap-2"
                   >
                     <VolumeX className="w-3.5 h-3.5" />
                     Mute @{post.authorUsername}
@@ -399,13 +399,13 @@ export function PostCard({
             maxLength={VALIDATION_LIMITS.POST_CONTENT_MAX}
             value={editContent}
             onChange={(e) => setEditContent(e.target.value)}
-            className="w-full p-3 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+            className="w-full p-3 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setIsEditing(false)}
-              className="px-3 py-1.5 rounded-xl border border-white/[0.08] text-xs font-medium text-[#9A98A8] hover:bg-[#1E1E2A] hover:text-white"
+              className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-background)] hover:text-[var(--text-primary)]"
             >
               Cancel
             </button>
@@ -430,8 +430,8 @@ export function PostCard({
       {/* Media */}
       {resolvedPostMediaUrl && (
         mediaError ? (
-          <div className="mt-3.5 rounded-xl border border-white/[0.08] bg-[#16161F] px-4 py-5 flex items-center justify-between gap-3">
-            <span className="text-xs text-[#9A98A8]">
+          <div className="mt-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-4 py-5 flex items-center justify-between gap-3">
+            <span className="text-xs text-[var(--text-secondary)]">
               Unable to load attached {post.mediaType === 'video' ? 'video' : 'image'}.
             </span>
             <button
@@ -440,13 +440,13 @@ export function PostCard({
                 setMediaError(false);
                 setMediaRetryNonce((n) => n + 1);
               }}
-              className="px-3 py-1.5 rounded-lg bg-[#1E1E2A] border border-white/[0.08] text-xs font-medium text-[#FF7EB6] hover:bg-[#262636]"
+              className="px-3 py-1.5 rounded-lg bg-[var(--hover-background)] border border-[var(--border-color)] text-xs font-medium text-[var(--accent-soft)] hover:bg-[#262636]"
             >
               Retry
             </button>
           </div>
         ) : (
-          <div className="mt-3.5 rounded-xl overflow-hidden border border-white/[0.08] bg-[#16161F]">
+          <div className="mt-3.5 rounded-xl overflow-hidden border border-[var(--border-color)] bg-[var(--input-background)]">
             {post.mediaType === 'video' ? (
               <video
                 key={`vid-${mediaRetryNonce}`}
@@ -472,7 +472,7 @@ export function PostCard({
       )}
 
       {/* Actions */}
-      <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
+      <div className="mt-4 pt-3 border-t border-[var(--border-color)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 sm:gap-2">
           <button
             type="button"
@@ -480,8 +480,8 @@ export function PostCard({
             aria-label={liked ? 'Unlike post' : 'Like post'}
             className={`min-h-[38px] px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
               liked
-                ? 'text-[#FF7EB6] bg-[#F43F8E]/15'
-                : 'text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]'
+                ? 'text-[var(--accent-soft)] bg-[var(--accent-tint)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]'
             }`}
           >
             <Heart className="w-4 h-4" fill={liked ? 'currentColor' : 'none'} />
@@ -494,8 +494,8 @@ export function PostCard({
             aria-label="Toggle comments"
             className={`min-h-[38px] px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
               showComments
-                ? 'text-[#FF7EB6] bg-[#F43F8E]/15'
-                : 'text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]'
+                ? 'text-[var(--accent-soft)] bg-[var(--accent-tint)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]'
             }`}
           >
             <MessageCircle className="w-4 h-4" />
@@ -506,7 +506,7 @@ export function PostCard({
             type="button"
             onClick={() => void handleShare()}
             aria-label="Share post"
-            className="min-h-[38px] px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A] transition-colors"
+            className="min-h-[38px] px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)] transition-colors"
           >
             <Share2 className="w-4 h-4" />
             <span>{shareCopied ? 'Copied' : 'Share'}</span>
@@ -519,8 +519,8 @@ export function PostCard({
           aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark post'}
           className={`min-h-[38px] px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
             bookmarked
-              ? 'text-[#FF7EB6] bg-[#F43F8E]/15'
-              : 'text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]'
+              ? 'text-[var(--accent-soft)] bg-[var(--accent-tint)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]'
           }`}
         >
           <Bookmark className="w-4 h-4" fill={bookmarked ? 'currentColor' : 'none'} />
@@ -529,10 +529,10 @@ export function PostCard({
 
       {/* Expandable Comments & Replies */}
       {showComments && (
-        <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-4">
+        <div className="mt-4 pt-4 border-t border-[var(--border-color)] space-y-4">
           <form onSubmit={handleAddComment} className="space-y-2">
             {replyTarget && (
-              <div className="flex items-center justify-between text-xs text-[#FF7EB6] bg-[#F43F8E]/15 px-3 py-1.5 rounded-xl">
+              <div className="flex items-center justify-between text-xs text-[var(--accent-soft)] bg-[var(--accent-tint)] px-3 py-1.5 rounded-xl">
                 <span>Replying to @{replyTarget.authorUsername}</span>
                 <button type="button" onClick={() => setReplyTarget(null)} className="underline">
                   Cancel
@@ -556,7 +556,7 @@ export function PostCard({
                       ? `Reply to @${replyTarget.authorUsername}...`
                       : 'Write a comment...'
                 }
-                className="flex-1 px-3 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-xs text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
               />
               <button
                 type="submit"
@@ -569,9 +569,9 @@ export function PostCard({
           </form>
 
           {loadingComments ? (
-            <p className="text-xs text-[#9A98A8]">Loading comments...</p>
+            <p className="text-xs text-[var(--text-secondary)]">Loading comments...</p>
           ) : topLevelComments.length === 0 ? (
-            <p className="text-xs text-[#9A98A8]">No comments yet. Start the conversation.</p>
+            <p className="text-xs text-[var(--text-secondary)]">No comments yet. Start the conversation.</p>
           ) : (
             <div className="space-y-3">
               {topLevelComments.map((comment) => {
@@ -583,21 +583,21 @@ export function PostCard({
                       <button type="button" onClick={() => onOpenProfile(comment.authorId)}>
                         <OrbitAvatar src={comment.authorAvatar} name={comment.authorName} size="xs" orbitRing={false} />
                       </button>
-                      <div className="flex-1 min-w-0 bg-[#181822] border border-white/[0.06] rounded-xl px-3 py-2">
+                      <div className="flex-1 min-w-0 bg-[var(--hover-background)] border border-[var(--border-subtle)] rounded-xl px-3 py-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs">
                             <button
                               type="button"
                               onClick={() => onOpenProfile(comment.authorId)}
-                              className="font-semibold text-[#F8F8FA] hover:text-[#FF7EB6]"
+                              className="font-semibold text-[var(--text-primary)] hover:text-[var(--accent-soft)]"
                             >
                               {comment.authorName}
                             </button>
-                            <span className="text-[#9A98A8]">
+                            <span className="text-[var(--text-secondary)]">
                               · {formatRelativeTime(comment.createdAt ? comment.createdAt.toDate() : null)}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2 text-[11px] text-[#9A98A8]">
+                          <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
                             <button
                               type="button"
                               onClick={() => {
@@ -607,7 +607,7 @@ export function PostCard({
                                 }
                                 setReplyTarget(comment);
                               }}
-                              className="hover:text-[#FF7EB6] font-medium"
+                              className="hover:text-[var(--accent-soft)] font-medium"
                             >
                               Reply
                             </button>
@@ -622,7 +622,7 @@ export function PostCard({
                             )}
                           </div>
                         </div>
-                        <p className="mt-1 text-xs text-[#E5E4EE] leading-relaxed">{comment.content}</p>
+                        <p className="mt-1 text-xs text-[var(--text-primary)] leading-relaxed">{comment.content}</p>
                       </div>
                     </div>
 
@@ -632,18 +632,18 @@ export function PostCard({
                           const canDeleteReply = reply.authorId === currentUser.uid || isOwner;
                           return (
                             <div key={reply.id} className="flex items-start gap-2">
-                              <CornerDownRight className="w-3.5 h-3.5 text-[#7D7B8E] mt-2 shrink-0" />
-                              <div className="flex-1 bg-[#181822] border border-white/[0.06] rounded-xl px-3 py-2">
+                              <CornerDownRight className="w-3.5 h-3.5 text-[var(--text-muted)] mt-2 shrink-0" />
+                              <div className="flex-1 bg-[var(--hover-background)] border border-[var(--border-subtle)] rounded-xl px-3 py-2">
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-1.5 text-xs">
                                     <button
                                       type="button"
                                       onClick={() => onOpenProfile(reply.authorId)}
-                                      className="font-semibold text-[#F8F8FA] hover:text-[#FF7EB6]"
+                                      className="font-semibold text-[var(--text-primary)] hover:text-[var(--accent-soft)]"
                                     >
                                       {reply.authorName}
                                     </button>
-                                    <span className="text-[#9A98A8]">
+                                    <span className="text-[var(--text-secondary)]">
                                       · {formatRelativeTime(reply.createdAt ? reply.createdAt.toDate() : null)}
                                     </span>
                                   </div>
@@ -651,13 +651,13 @@ export function PostCard({
                                     <button
                                       type="button"
                                       onClick={() => void handleDeleteComment(reply.id)}
-                                      className="text-[11px] text-[#9A98A8] hover:text-red-400"
+                                      className="text-[11px] text-[var(--text-secondary)] hover:text-red-400"
                                     >
                                       Delete
                                     </button>
                                   )}
                                 </div>
-                                <p className="mt-1 text-xs text-[#E5E4EE] leading-relaxed">{reply.content}</p>
+                                <p className="mt-1 text-xs text-[var(--text-primary)] leading-relaxed">{reply.content}</p>
                               </div>
                             </div>
                           );

@@ -117,7 +117,7 @@ export function StoriesBar({
 
   return (
     <>
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4">
         <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
           {/* Add Story Button */}
           <button
@@ -133,17 +133,17 @@ export function StoriesBar({
           >
             <div className="relative">
               <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="md" orbitRing={false} />
-              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full orbit-gradient-btn text-white flex items-center justify-center ring-2 ring-[#13131A]">
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full orbit-gradient-btn text-white flex items-center justify-center ring-2 ring-[var(--bg-card)]">
                 <Plus className="w-3 h-3" />
               </span>
             </div>
-            <span className="text-[11px] font-medium text-[#F8F8FA] group-hover:text-[#FF7EB6]">
+            <span className="text-[11px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-soft)]">
               Add story
             </span>
           </button>
 
           {groupedByAuthor.length === 0 ? (
-            <p className="text-xs text-[#9A98A8] pl-2">
+            <p className="text-xs text-[var(--text-secondary)] pl-2">
               {isGuest
                 ? 'Active 24-hour Orbit Stories from the community will appear here.'
                 : 'Share a 24-hour Orbit Story or follow people to see theirs here.'}
@@ -164,7 +164,7 @@ export function StoriesBar({
                     size="md"
                     hasStoryRing
                   />
-                  <span className="text-[11px] font-medium text-[#F8F8FA] truncate w-full text-center group-hover:text-[#FF7EB6]">
+                  <span className="text-[11px] font-medium text-[var(--text-primary)] truncate w-full text-center group-hover:text-[var(--accent-soft)]">
                     {group.authorId === currentUser.uid ? 'Your story' : group.authorName.split(' ')[0]}
                   </span>
                 </button>
@@ -177,14 +177,14 @@ export function StoriesBar({
       {/* Create Story Modal */}
       {creating && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl max-w-md w-full p-6 shadow-2xl">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl max-w-md w-full p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-display text-lg font-bold text-[#F8F8FA]">Add Orbit Story</h2>
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">Add Orbit Story</h2>
               <button
                 type="button"
                 aria-label="Close"
                 onClick={() => setCreating(false)}
-                className="p-1.5 rounded-xl text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]"
+                className="p-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -192,7 +192,7 @@ export function StoriesBar({
 
             <form onSubmit={handlePublishStory} className="space-y-4">
               {resolvedModalMediaUrl ? (
-                <div className="relative rounded-xl overflow-hidden border border-white/[0.08] bg-[#16161F] max-h-72">
+                <div className="relative rounded-xl overflow-hidden border border-[var(--border-color)] bg-[var(--input-background)] max-h-72">
                   {mediaType === 'video' ? (
                     <video src={resolvedModalMediaUrl} controls playsInline preload="metadata" className="w-full max-h-72 bg-black" />
                   ) : (
@@ -212,18 +212,18 @@ export function StoriesBar({
                   </button>
                 </div>
               ) : (
-                <label className="flex flex-col items-center justify-center h-48 rounded-xl border border-dashed border-white/[0.14] bg-[#16161F] hover:border-[#F43F8E] cursor-pointer transition-colors">
+                <label className="flex flex-col items-center justify-center h-48 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--input-background)] hover:border-[var(--accent-primary)] cursor-pointer transition-colors">
                   {uploading ? (
-                    <Loader2 className="w-6 h-6 text-[#FF7EB6] animate-spin" />
+                    <Loader2 className="w-6 h-6 text-[var(--accent-soft)] animate-spin" />
                   ) : (
-                    <Upload className="w-6 h-6 text-[#FF7EB6]" />
+                    <Upload className="w-6 h-6 text-[var(--accent-soft)]" />
                   )}
-                  <span className="mt-2 text-xs font-medium text-[#F8F8FA]">
+                  <span className="mt-2 text-xs font-medium text-[var(--text-primary)]">
                     {uploading
                       ? `Uploading${uploadProgress !== null ? ` (${uploadProgress}%)` : '...'}`
                       : 'Upload photo or short video'}
                   </span>
-                  <span className="mt-1 text-[11px] text-[#9A98A8]">Expires automatically after 24 hours</span>
+                  <span className="mt-1 text-[11px] text-[var(--text-secondary)]">Expires automatically after 24 hours</span>
                   <input
                     type="file"
                     accept="image/*,video/mp4,video/webm,video/quicktime,video/x-m4v,video/3gpp,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.m4v,.3gp"
@@ -234,7 +234,7 @@ export function StoriesBar({
               )}
 
               <div>
-                <label htmlFor="story-caption" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                <label htmlFor="story-caption" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                   Caption (optional)
                 </label>
                 <input
@@ -244,7 +244,7 @@ export function StoriesBar({
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="Add a brief caption..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1B1B26] focus:border-[#F43F8E] focus:outline-none"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </div>
 
@@ -254,7 +254,7 @@ export function StoriesBar({
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="px-4 py-2 rounded-xl border border-white/[0.08] bg-[#16161F] text-xs font-medium text-[#C6C4D2] hover:bg-[#1E1E2A]"
+                  className="px-4 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-xs font-medium text-[var(--text-body)] hover:bg-[var(--hover-background)]"
                 >
                   Cancel
                 </button>
@@ -274,7 +274,7 @@ export function StoriesBar({
       {/* Story Viewer Modal */}
       {activeStory && viewingIndex !== null && (
         <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
-          <div className="relative max-w-md w-full bg-[#13131A] rounded-2xl overflow-hidden border border-white/10">
+          <div className="relative max-w-md w-full bg-[var(--bg-card)] rounded-2xl overflow-hidden border border-[var(--border-color)]">
             {/* Top Bar */}
             <div className="absolute top-0 left-0 right-0 z-20 p-4 bg-gradient-to-b from-black/75 to-transparent flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -295,7 +295,7 @@ export function StoriesBar({
                       void deleteStory(activeStory.id);
                       setViewingIndex(null);
                     }}
-                    className="p-2 rounded-lg text-white/80 hover:text-red-400 hover:bg-white/10"
+                    className="p-2 rounded-lg text-white/80 hover:text-red-400 hover:bg-[var(--hover-background)]"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -304,7 +304,7 @@ export function StoriesBar({
                   type="button"
                   aria-label="Close story"
                   onClick={() => setViewingIndex(null)}
-                  className="p-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10"
+                  className="p-2 rounded-lg text-white/80 hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]"
                 >
                   <X className="w-4 h-4" />
                 </button>

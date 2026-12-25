@@ -7,8 +7,19 @@ import crypto from 'crypto';
 import { fileURLToPath, pathToFileURL } from 'url';
 import type { Request, Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import type { VerifiedPlayerIdentity } from './server/imposterverseEngine.ts';
-import type { RoomVisibility } from './shared/imposterverse.ts';
+import type {
+  ClientMessage as MafiaClientMessage,
+  GardenSavedDesign as MafiaGardenSavedDesign,
+  RoomVisibility as MafiaRoomVisibility,
+  ServerMessage as MafiaServerMessage,
+} from './shared/mafiaNight/types.ts';
+
+interface VerifiedPlayerIdentity {
+  uid: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -465,11 +476,14 @@ async function resolveVerifiedOrbitIdentity(idToken: string): Promise<VerifiedPl
   }
 }
 
-function isAllowedCorsOrigin(originHeader: string): boolean {
+function isAllowedCorsOrigin(originHeader: string, requestHostHeader?: string): boolean {
   if (!originHeader) return false;
   try {
     const parsed = new URL(originHeader);
     const host = parsed.hostname.toLowerCase();
+    if (requestHostHeader && parsed.host.toLowerCase() === requestHostHeader.toLowerCase()) {
+      return true;
+    }
     const isHttps = parsed.protocol === 'https:';
     const isLocal =
       (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
@@ -506,7 +520,8 @@ async function startServer() {
   // Origin-validated CORS for orbit.dev, orbiting.devs.surf, Vercel, Cloud Run, and localhost
   app.use('/api', (req: Request, res: Response, next) => {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-    if (origin && isAllowedCorsOrigin(origin)) {
+    const reqHost = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    if (origin && isAllowedCorsOrigin(origin, reqHost)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -530,6 +545,73 @@ async function startServer() {
   app.get('/api/analytics-config', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ measurementId: getGaMeasurementId() });
+  });
+
+  // Persisted anonymous referral link visit counters (avoids unauthenticated Firestore writes)
+  const REFERRAL_VISITS_FILE = path.resolve(__dirname, 'data', 'referral-visits.json');
+  const referralVisitMap = new Map<string, number>();
+  const referralVisitCooldown = new Map<string, number>();
+
+  try {
+    if (fs.existsSync(REFERRAL_VISITS_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(REFERRAL_VISITS_FILE, 'utf-8')) as Record<string, unknown>;
+      for (const [key, val] of Object.entries(raw)) {
+        if (/^[A-Z0-9]{4,16}$/.test(key) && typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+          referralVisitMap.set(key, Math.floor(val));
+        }
+      }
+    }
+  } catch {
+    // Ignore missing/corrupt file and start fresh
+  }
+
+  let referralVisitsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleSaveReferralVisits = () => {
+    if (referralVisitsSaveTimer) return;
+    referralVisitsSaveTimer = setTimeout(() => {
+      referralVisitsSaveTimer = null;
+      try {
+        fs.mkdirSync(path.dirname(REFERRAL_VISITS_FILE), { recursive: true });
+        const payload = Object.fromEntries(referralVisitMap.entries());
+        fs.writeFileSync(REFERRAL_VISITS_FILE, JSON.stringify(payload), 'utf-8');
+      } catch {
+        // Non-fatal persistence error
+      }
+    }, 1000);
+  };
+
+  app.post('/api/referrals/visit', express.json({ limit: '4kb' }), (req: Request, res: Response) => {
+    const rawCode = String(req.body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!/^[A-Z0-9]{4,16}$/.test(rawCode)) {
+      res.status(400).json({ error: 'Invalid referral code format.' });
+      return;
+    }
+    const clientKey = `${req.ip || 'unknown'}:${rawCode}`;
+    const now = Date.now();
+    const lastHit = referralVisitCooldown.get(clientKey) || 0;
+    if (now - lastHit < 60 * 60 * 1000) {
+      res.json({ code: rawCode, counted: false, visits: referralVisitMap.get(rawCode) || 0 });
+      return;
+    }
+    referralVisitCooldown.set(clientKey, now);
+    if (referralVisitCooldown.size > 10_000) {
+      const oldestKey = referralVisitCooldown.keys().next().value;
+      if (oldestKey) referralVisitCooldown.delete(oldestKey);
+    }
+    const next = (referralVisitMap.get(rawCode) || 0) + 1;
+    referralVisitMap.set(rawCode, next);
+    scheduleSaveReferralVisits();
+    res.json({ code: rawCode, counted: true, visits: next });
+  });
+
+  app.get('/api/referrals/visits/:code', (req: Request, res: Response) => {
+    const rawCode = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!/^[A-Z0-9]{4,16}$/.test(rawCode)) {
+      res.status(400).json({ error: 'Invalid referral code format.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ code: rawCode, visits: referralVisitMap.get(rawCode) || 0 });
   });
 
   app.post(
@@ -965,21 +1047,12 @@ async function startServer() {
     }
   });
 
-  // ---- ORBIT GAMING / IMPOSTERVERSE AUTHORITATIVE SERVER ----
+  // ---- ORBIT LIVE & MAFIANIGHT AUTHORITATIVE SERVERS ----
   const distDir = path.resolve(__dirname, 'dist');
   const isProduction =
     process.env.NODE_ENV === 'production' ||
     (process.env.NODE_ENV !== 'development' &&
       fs.existsSync(path.resolve(distDir, 'index.html')));
-
-  const builtEnginePath = path.resolve(distDir, 'server', 'imposterverseEngine.mjs');
-  const engineImportUrl =
-    isProduction && fs.existsSync(builtEnginePath)
-      ? pathToFileURL(builtEnginePath).href
-      : './server/imposterverseEngine.ts';
-  const { GameActionError, ImposterverseEngine } = (await import(
-    engineImportUrl
-  )) as typeof import('./server/imposterverseEngine.ts');
 
   const builtLiveEnginePath = path.resolve(distDir, 'server', 'liveRoomsEngine.mjs');
   const liveEngineImportUrl =
@@ -990,34 +1063,21 @@ async function startServer() {
     liveEngineImportUrl
   )) as typeof import('./server/liveRoomsEngine.ts');
 
-  const userSockets = new Map<string, Set<WebSocket>>();
+  const builtMafiaEnginePath = path.resolve(distDir, 'server', 'mafiaNightEngine.mjs');
+  const mafiaEngineImportUrl =
+    isProduction && fs.existsSync(builtMafiaEnginePath)
+      ? pathToFileURL(builtMafiaEnginePath).href
+      : './server/mafiaNightEngine.ts';
+  const { MafiaNightEngine, sanitizeText: mafiaSanitizeText } = (await import(
+    mafiaEngineImportUrl
+  )) as typeof import('./server/mafiaNightEngine.ts');
+
   const liveUserSockets = new Map<string, Set<WebSocket>>();
   const sendWsJson = (ws: WebSocket, event: string, payload: unknown) => {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ event, payload }));
     }
   };
-
-  const gameEngine = new ImposterverseEngine({
-    sendToUser: (uid, event, payload) => {
-      const sockets = userSockets.get(uid);
-      if (!sockets) return;
-      for (const sock of sockets) {
-        sendWsJson(sock, event, payload);
-      }
-    },
-    sendToRoom: (room, eventBuilder) => {
-      for (const p of room.players.values()) {
-        if (!p.connected) continue;
-        const { event, payload } = eventBuilder(p.uid);
-        const sockets = userSockets.get(p.uid);
-        if (!sockets) continue;
-        for (const sock of sockets) {
-          sendWsJson(sock, event, payload);
-        }
-      }
-    },
-  });
 
   const liveEngine = new LiveRoomsEngine({
     sendToUser: (uid, event, payload) => {
@@ -1041,160 +1101,128 @@ async function startServer() {
     res.json({ rooms: liveEngine.getPublicRooms() });
   });
 
-  const requireGamingAuth = async (req: Request): Promise<VerifiedPlayerIdentity> => {
-    const authHeader = req.headers.authorization || '';
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (!match) {
-      throw new GameActionError('UNAUTHORIZED', 'Authentication required.');
+  const mafiaEngine = new MafiaNightEngine();
+  const MAFIA_GARDENS_FILE = path.resolve(UPLOADS_DIR, 'mafiaNightGardens.json');
+  type PersistedActiveGarden = {
+    lighting: 'day' | 'dusk' | 'night';
+    activeLayoutName: string;
+    items: MafiaGardenSavedDesign['items'];
+  };
+  const readPersistedMafiaGardenStore = (): {
+    savedDesigns: MafiaGardenSavedDesign[];
+    activeGarden: PersistedActiveGarden | null;
+  } => {
+    try {
+      if (!fs.existsSync(MAFIA_GARDENS_FILE)) return { savedDesigns: [], activeGarden: null };
+      const parsed = JSON.parse(fs.readFileSync(MAFIA_GARDENS_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        // Legacy v1 file only stored savedDesigns; keep garden starting completely empty
+        return {
+          savedDesigns: (parsed as MafiaGardenSavedDesign[]).slice(0, 14),
+          activeGarden: null,
+        };
+      }
+      if (parsed && typeof parsed === 'object' && parsed.version === 2) {
+        const savedDesigns = Array.isArray(parsed.savedDesigns)
+          ? (parsed.savedDesigns as MafiaGardenSavedDesign[]).slice(0, 14)
+          : [];
+        const ag = parsed.activeGarden;
+        const activeGarden: PersistedActiveGarden | null =
+          ag && typeof ag === 'object' && Array.isArray(ag.items)
+            ? {
+                lighting: ag.lighting === 'day' || ag.lighting === 'night' ? ag.lighting : 'dusk',
+                activeLayoutName:
+                  typeof ag.activeLayoutName === 'string' ? ag.activeLayoutName.slice(0, 40) : 'Saved Garden',
+                items: ag.items,
+              }
+            : null;
+        return { savedDesigns, activeGarden };
+      }
+      return { savedDesigns: [], activeGarden: null };
+    } catch {
+      return { savedDesigns: [], activeGarden: null };
     }
-    return resolveVerifiedOrbitIdentity(match[1]);
+  };
+  const initialGardenStore = readPersistedMafiaGardenStore();
+  let persistedMafiaGardens: MafiaGardenSavedDesign[] = initialGardenStore.savedDesigns;
+  let persistedActiveGarden: PersistedActiveGarden | null = initialGardenStore.activeGarden;
+  const flushPersistedGardenStore = (): void => {
+    try {
+      fs.writeFileSync(
+        MAFIA_GARDENS_FILE,
+        JSON.stringify(
+          {
+            version: 2,
+            activeGarden: persistedActiveGarden,
+            savedDesigns: persistedMafiaGardens,
+          },
+          null,
+          2
+        ),
+        'utf-8'
+      );
+    } catch {
+      // Ignore disk write failure on read-only environments
+    }
+  };
+  const writePersistedMafiaGardens = (designs: MafiaGardenSavedDesign[]): void => {
+    persistedMafiaGardens = designs.slice(0, 14);
+    flushPersistedGardenStore();
+  };
+  const writePersistedActiveGarden = (garden: {
+    lighting: 'day' | 'dusk' | 'night';
+    activeLayoutName: string;
+    items: MafiaGardenSavedDesign['items'];
+  }): void => {
+    persistedActiveGarden = {
+      lighting: garden.lighting,
+      activeLayoutName: garden.activeLayoutName,
+      items: garden.items.map((it) => ({ ...it })),
+    };
+    flushPersistedGardenStore();
   };
 
-  const sendGamingHttpError = (res: Response, err: unknown) => {
-    if (err instanceof GameActionError) {
-      const statusMap: Record<string, number> = {
-        UNAUTHORIZED: 401,
-        FORBIDDEN: 403,
-        KICKED: 403,
-        INVALID_CODE: 404,
-        ROOM_EXPIRED: 410,
-        ROOM_FULL: 409,
-        GAME_ALREADY_STARTED: 409,
-        ALREADY_IN_ROOM: 409,
-        ACTIVE_MATCH_EXISTS: 409,
-      };
-      res.status(statusMap[err.code] || 400).json({ code: err.code, error: err.message });
-      return;
-    }
-    const message = err instanceof Error ? err.message : 'Gaming request failed.';
-    const isAuthErr =
-      message.includes('Token') ||
-      message.includes('JWT') ||
-      message.includes('verified') ||
-      message.includes('signature') ||
-      message.includes('audience') ||
-      message.includes('issuer');
-    res.status(isAuthErr ? 401 : 400).json({
-      code: isAuthErr ? 'UNAUTHORIZED' : 'BAD_REQUEST',
-      error: message,
-    });
-  };
-
-  app.get('/api/gaming/rooms', async (req: Request, res: Response) => {
-    try {
-      await requireGamingAuth(req);
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({ rooms: gameEngine.getPublicRooms() });
-    } catch (err) {
-      sendGamingHttpError(res, err);
-    }
-  });
-
-  app.get('/api/gaming/my-session', async (req: Request, res: Response) => {
-    try {
-      const identity = await requireGamingAuth(req);
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({
-        session: gameEngine.getUserActiveRoomSummary(identity.uid),
-        state: gameEngine.getClientStateForUser(identity.uid),
-      });
-    } catch (err) {
-      sendGamingHttpError(res, err);
-    }
+  app.get('/api/mafianight/rooms', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ rooms: mafiaEngine.listLobbyRooms() });
   });
 
   app.post(
-    '/api/gaming/rooms/create',
+    '/api/mafianight/rooms',
     express.json({ limit: '16kb' }),
-    async (req: Request, res: Response) => {
+    (err: unknown, _req: Request, res: Response, next: (e?: unknown) => void) => {
+      if (err) {
+        res.status(400).json({ error: 'Invalid room creation payload.' });
+        return;
+      }
+      next();
+    },
+    (req: Request, res: Response) => {
       try {
-        const identity = await requireGamingAuth(req);
-        const body = (req.body || {}) as {
-          roomName?: unknown;
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+          name?: unknown;
           visibility?: unknown;
-          maxPlayers?: unknown;
         };
-        const visibility: RoomVisibility = body.visibility === 'public' ? 'public' : 'private';
-        const state = gameEngine.createRoom(identity, {
-          roomName: typeof body.roomName === 'string' ? body.roomName : '',
-          visibility,
-          maxPlayers: typeof body.maxPlayers === 'number' ? body.maxPlayers : 0,
-        });
-        res.status(201).json({ state });
-      } catch (err) {
-        sendGamingHttpError(res, err);
-      }
-    }
-  );
-
-  app.post(
-    '/api/gaming/rooms/join',
-    express.json({ limit: '16kb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const identity = await requireGamingAuth(req);
-        const body = (req.body || {}) as { code?: unknown; roomId?: unknown };
-        if (typeof body.code === 'string' && body.code.trim()) {
-          const state = gameEngine.joinRoomByCode(identity, body.code);
-          res.json({ state });
-          return;
-        }
-        if (typeof body.roomId === 'string' && body.roomId.trim()) {
-          const state = gameEngine.joinRoomById(identity, body.roomId.trim());
-          res.json({ state });
-          return;
-        }
-        throw new GameActionError('INVALID_CODE', 'Provide a room invitation code or public room ID.');
-      } catch (err) {
-        sendGamingHttpError(res, err);
-      }
-    }
-  );
-
-  app.post('/api/gaming/rooms/leave', async (req: Request, res: Response) => {
-    try {
-      const identity = await requireGamingAuth(req);
-      gameEngine.leaveRoom(identity.uid);
-      res.json({ ok: true });
-    } catch (err) {
-      sendGamingHttpError(res, err);
-    }
-  });
-
-  app.get('/api/gaming/state', async (req: Request, res: Response) => {
-    try {
-      const identity = await requireGamingAuth(req);
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({ state: gameEngine.getClientStateForUser(identity.uid) });
-    } catch (err) {
-      sendGamingHttpError(res, err);
-    }
-  });
-
-  app.post(
-    '/api/gaming/action',
-    express.json({ limit: '16kb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const identity = await requireGamingAuth(req);
-        const body = (req.body || {}) as {
-          event?: unknown;
-          payload?: Record<string, unknown>;
-        };
-        const event = typeof body.event === 'string' ? body.event : '';
-        if (!event) {
-          throw new GameActionError('UNKNOWN_EVENT', 'Missing game action event.');
-        }
-        const payload =
-          body.payload && typeof body.payload === 'object' ? body.payload : {};
-        const result = gameEngine.dispatchPlayerAction(identity.uid, event, payload);
+        const rawName = typeof body.name === 'string' ? body.name : '';
+        const name = mafiaSanitizeText(rawName, 40) || 'Blackwood Gathering';
+        const visibility: MafiaRoomVisibility =
+          body.visibility === 'private' ? 'private' : 'public';
+        const room = mafiaEngine.createRoom(name, visibility, persistedMafiaGardens, persistedActiveGarden);
         res.setHeader('Cache-Control', 'no-store');
-        res.json({ ok: true, left: Boolean(result.left), state: result.state });
+        res.status(201).json({
+          code: room.code,
+          name: room.name,
+          visibility: room.visibility,
+        });
       } catch (err) {
-        sendGamingHttpError(res, err);
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Unable to create room.',
+        });
       }
     }
   );
+
+
 
   // Monetag Ad Monetization service worker (root scope & verification)
   app.get(['/sw.js', '/assets/aistudio/sw_fdd68c34.js'], (_req: Request, res: Response, next) => {
@@ -1258,8 +1286,8 @@ async function startServer() {
   }
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
   const liveWss = new WebSocketServer({ noServer: true });
+  const mafiaWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 
   interface AuthedSocket extends WebSocket {
     orbitUid?: string;
@@ -1268,7 +1296,7 @@ async function startServer() {
   }
 
   const wsHeartbeat = setInterval(() => {
-    wss.clients.forEach((client) => {
+    liveWss.clients.forEach((client) => {
       const sock = client as AuthedSocket;
       if (sock.isAlive === false) {
         sock.terminate();
@@ -1277,7 +1305,7 @@ async function startServer() {
       sock.isAlive = false;
       sock.ping();
     });
-    liveWss.clients.forEach((client) => {
+    mafiaWss.clients.forEach((client) => {
       const sock = client as AuthedSocket;
       if (sock.isAlive === false) {
         sock.terminate();
@@ -1288,145 +1316,24 @@ async function startServer() {
     });
   }, 25_000);
 
-  wss.on('close', () => {
+  liveWss.on('close', () => {
     clearInterval(wsHeartbeat);
-    gameEngine.destroy();
   });
 
   httpServer.on('upgrade', (req, socket, head) => {
     const reqUrl = (req.url || '').split('?')[0];
-    if (reqUrl === '/ws/imposterverse') {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit('connection', ws);
-      });
-      return;
-    }
     if (reqUrl === '/ws/live') {
       liveWss.handleUpgrade(req, socket, head, (ws) => {
         liveWss.emit('connection', ws);
       });
       return;
     }
-  });
-
-  wss.on('connection', (rawWs: WebSocket) => {
-    const ws = rawWs as AuthedSocket;
-    ws.isAlive = true;
-    ws.on('pong', () => {
-      ws.isAlive = true;
-    });
-    ws.on('error', () => {
-      // Prevent unhandled socket errors from terminating the process
-    });
-
-    const authTimeout = setTimeout(() => {
-      if (!ws.orbitUid && ws.readyState === WebSocket.OPEN) {
-        sendWsJson(ws, 'game:error', {
-          code: 'UNAUTHORIZED',
-          message: 'Authentication timeout.',
-        });
-        ws.close(4001, 'Unauthorized');
-      }
-    }, 20_000);
-
-    ws.on('message', async (rawBuf) => {
-      ws.isAlive = true;
-      let msg: { event?: string; payload?: Record<string, unknown> };
-      try {
-        msg = JSON.parse(rawBuf.toString('utf-8')) as {
-          event?: string;
-          payload?: Record<string, unknown>;
-        };
-      } catch {
-        sendWsJson(ws, 'game:error', { code: 'BAD_PAYLOAD', message: 'Invalid JSON frame.' });
-        return;
-      }
-
-      const event = typeof msg.event === 'string' ? msg.event : '';
-      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<
-        string,
-        unknown
-      >;
-
-      if (event === 'ping') {
-        if (ws.orbitUid) {
-          gameEngine.touchPlayer(ws.orbitUid);
-        }
-        sendWsJson(ws, 'pong', { serverTime: Date.now() });
-        return;
-      }
-
-      if (event === 'auth') {
-        const token = typeof payload.token === 'string' ? payload.token.trim() : '';
-        if (!token) {
-          sendWsJson(ws, 'game:error', { code: 'UNAUTHORIZED', message: 'Missing auth token.' });
-          return;
-        }
-        try {
-          const identity = await resolveVerifiedOrbitIdentity(token);
-          clearTimeout(authTimeout);
-          ws.orbitUid = identity.uid;
-          let set = userSockets.get(identity.uid);
-          if (!set) {
-            set = new Set<WebSocket>();
-            userSockets.set(identity.uid, set);
-          }
-          set.add(ws);
-          const state = gameEngine.handleSocketConnected(identity);
-          sendWsJson(ws, 'auth:ok', {
-            uid: identity.uid,
-            state,
-          });
-        } catch (err) {
-          sendWsJson(ws, 'game:error', {
-            code: 'UNAUTHORIZED',
-            message: err instanceof Error ? err.message : 'Authentication failed.',
-          });
-        }
-        return;
-      }
-
-      if (!ws.orbitUid) {
-        sendWsJson(ws, 'game:error', {
-          code: 'UNAUTHORIZED',
-          message: 'Authenticate before sending game actions.',
-        });
-        return;
-      }
-
-      const uid = ws.orbitUid;
-      try {
-        const result = gameEngine.dispatchPlayerAction(uid, event, payload);
-        if (event === 'room:state') {
-          sendWsJson(ws, 'room:state', result.state);
-        } else if (event === 'room:leave') {
-          sendWsJson(ws, 'room:closed', { roomId: '', reason: 'You left the room.' });
-        }
-      } catch (err) {
-        if (err instanceof GameActionError) {
-          sendWsJson(ws, 'game:error', { code: err.code, message: err.message });
-        } else {
-          sendWsJson(ws, 'game:error', {
-            code: 'ACTION_FAILED',
-            message: err instanceof Error ? err.message : 'Game action failed.',
-          });
-        }
-      }
-    });
-
-    ws.on('close', () => {
-      clearTimeout(authTimeout);
-      if (!ws.orbitUid) return;
-      const uid = ws.orbitUid;
-      const set = userSockets.get(uid);
-      if (set) {
-        set.delete(ws);
-        if (set.size === 0) {
-          userSockets.delete(uid);
-          gameEngine.handleSocketDisconnected(uid);
-        }
-      }
-    });
+    if (reqUrl === '/ws/mafianight') {
+      mafiaWss.handleUpgrade(req, socket, head, (ws) => {
+        mafiaWss.emit('connection', ws);
+      });
+      return;
+    }
   });
 
   liveWss.on('connection', (rawWs: WebSocket) => {
@@ -1490,9 +1397,11 @@ async function startServer() {
             liveUserSockets.set(identity.uid, set);
           }
           set.add(ws);
+          const activeRoom = liveEngine.reconnectUser(identity.uid);
           sendWsJson(ws, 'auth:ok', {
             uid: identity.uid,
             rooms: liveEngine.getPublicRooms(),
+            ...(activeRoom ? { activeRoom } : {}),
           });
         } catch (err) {
           sendWsJson(ws, 'live:error', {
@@ -1523,6 +1432,8 @@ async function startServer() {
           const title = typeof payload.title === 'string' ? payload.title : '';
           const topic = typeof payload.topic === 'string' ? payload.topic : '';
           const mode = payload.mode === 'audio_only' ? 'audio_only' : 'audio_video';
+          const visibility = payload.visibility === 'private' ? 'private' : 'public';
+          const speakingMode = payload.speakingMode === 'moderated' ? 'moderated' : 'open';
           liveEngine.createRoom({
             uid: identity.uid,
             displayName: identity.displayName,
@@ -1531,6 +1442,8 @@ async function startServer() {
             title,
             topic,
             mode,
+            visibility,
+            speakingMode,
             micMuted: Boolean(payload.micMuted),
             camEnabled: payload.camEnabled !== false,
             audioOnly: Boolean(payload.audioOnly) || mode === 'audio_only',
@@ -1540,9 +1453,27 @@ async function startServer() {
 
         if (event === 'live:join') {
           const roomId = typeof payload.roomId === 'string' ? payload.roomId.trim() : '';
+          const inviteCode = typeof payload.inviteCode === 'string' ? payload.inviteCode : undefined;
           if (!roomId) throw new Error('Missing room ID.');
           liveEngine.joinRoom({
             roomId,
+            inviteCode,
+            uid: identity.uid,
+            displayName: identity.displayName,
+            username: identity.username,
+            avatarUrl: identity.avatarUrl,
+            micMuted: Boolean(payload.micMuted),
+            camEnabled: payload.camEnabled !== false,
+            audioOnly: Boolean(payload.audioOnly),
+          });
+          return;
+        }
+
+        if (event === 'live:join_code') {
+          const inviteCode = typeof payload.inviteCode === 'string' ? payload.inviteCode : '';
+          if (!inviteCode.trim()) throw new Error('Please enter a private room invitation code.');
+          liveEngine.joinRoomByCode({
+            inviteCode,
             uid: identity.uid,
             displayName: identity.displayName,
             username: identity.username,
@@ -1556,6 +1487,61 @@ async function startServer() {
 
         if (event === 'live:leave') {
           liveEngine.leaveRoom(identity.uid);
+          return;
+        }
+
+        if (event === 'live:hand_raise') {
+          liveEngine.setHandRaised(identity.uid, Boolean(payload.raised));
+          return;
+        }
+
+        if (event === 'live:mod_speak') {
+          const targetUid = typeof payload.targetUid === 'string' ? payload.targetUid.trim() : '';
+          if (!targetUid) throw new Error('Missing target participant.');
+          liveEngine.setSpeakingPermission(identity.uid, targetUid, Boolean(payload.canSpeak));
+          return;
+        }
+
+        if (event === 'live:mod_mute') {
+          const targetUid = typeof payload.targetUid === 'string' ? payload.targetUid.trim() : '';
+          if (!targetUid) throw new Error('Missing target participant.');
+          liveEngine.setParticipantMute(identity.uid, targetUid, Boolean(payload.muted));
+          return;
+        }
+
+        if (event === 'live:mod_mute_all') {
+          liveEngine.muteAllParticipants(identity.uid);
+          return;
+        }
+
+        if (event === 'live:mod_mode') {
+          const speakingMode = payload.speakingMode === 'moderated' ? 'moderated' : 'open';
+          liveEngine.setRoomSpeakingMode(identity.uid, speakingMode);
+          return;
+        }
+
+        if (event === 'live:mod_role') {
+          const targetUid = typeof payload.targetUid === 'string' ? payload.targetUid.trim() : '';
+          const role = payload.role === 'moderator' ? 'moderator' : 'participant';
+          if (!targetUid) throw new Error('Missing target participant.');
+          liveEngine.setParticipantRole(identity.uid, targetUid, role);
+          return;
+        }
+
+        if (event === 'live:mod_kick') {
+          const targetUid = typeof payload.targetUid === 'string' ? payload.targetUid.trim() : '';
+          if (!targetUid) throw new Error('Missing target participant.');
+          liveEngine.removeParticipant(identity.uid, targetUid);
+          return;
+        }
+
+        if (event === 'live:mod_regen_code') {
+          liveEngine.regenerateInviteCode(identity.uid);
+          return;
+        }
+
+        if (event === 'live:mod_end') {
+          liveEngine.endRoom(identity.uid);
           return;
         }
 
@@ -1606,10 +1592,883 @@ async function startServer() {
         set.delete(ws);
         if (set.size === 0) {
           liveUserSockets.delete(uid);
-          liveEngine.leaveRoom(uid);
+          liveEngine.markDisconnected(uid);
         }
       }
     });
+  });
+
+  // ---- MAFIAnight Authoritative WebSocket Server (/ws/mafianight) ----
+  interface MafiaClientConn {
+    ws: WebSocket;
+    playerId: string | null;
+    roomCode: string | null;
+    lastMsgWindow: number;
+    msgCount: number;
+  }
+
+  const mafiaConnections = new Map<WebSocket, MafiaClientConn>();
+  const mafiaPlayerSockets = new Map<string, WebSocket>();
+
+  const mafiaSendTo = (ws: WebSocket | undefined, msg: MafiaServerMessage): void => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify(msg));
+  };
+
+  const mafiaBroadcastRoom = (roomCode: string): void => {
+    const room = mafiaEngine.getRoom(roomCode);
+    if (!room) return;
+    const pub = mafiaEngine.buildRoomPublicState(room);
+    for (const p of room.players.values()) {
+      const sock = mafiaPlayerSockets.get(p.id);
+      if (!sock || sock.readyState !== WebSocket.OPEN) continue;
+      mafiaSendTo(sock, { type: 'room:updated', room: pub });
+      const priv = mafiaEngine.buildPrivateKnowledge(room, p);
+      if (priv) {
+        mafiaSendTo(sock, { type: 'private:updated', privateState: priv });
+      }
+    }
+  };
+
+  const mafiaSendPrivateState = (roomCode: string, playerId: string): void => {
+    const room = mafiaEngine.getRoom(roomCode);
+    if (!room) return;
+    const p = room.players.get(playerId);
+    if (!p) return;
+    const priv = mafiaEngine.buildPrivateKnowledge(room, p);
+    if (priv) {
+      mafiaSendTo(mafiaPlayerSockets.get(playerId), { type: 'private:updated', privateState: priv });
+    }
+  };
+
+  const mafiaBroadcastPublicExcept = (
+    roomCode: string,
+    exceptId: string,
+    msg: MafiaServerMessage
+  ): void => {
+    const room = mafiaEngine.getRoom(roomCode);
+    if (!room) return;
+    for (const p of room.players.values()) {
+      if (p.id === exceptId) continue;
+      mafiaSendTo(mafiaPlayerSockets.get(p.id), msg);
+    }
+  };
+
+  const mafiaBroadcastAll = (roomCode: string, msg: MafiaServerMessage): void => {
+    const room = mafiaEngine.getRoom(roomCode);
+    if (!room) return;
+    for (const p of room.players.values()) {
+      mafiaSendTo(mafiaPlayerSockets.get(p.id), msg);
+    }
+  };
+
+  mafiaWss.on('connection', (rawWs: WebSocket) => {
+    const ws = rawWs as AuthedSocket;
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+    ws.on('error', () => {
+      // Prevent unhandled socket errors from terminating the process
+    });
+
+    const conn: MafiaClientConn = {
+      ws,
+      playerId: null,
+      roomCode: null,
+      lastMsgWindow: Date.now(),
+      msgCount: 0,
+    };
+    mafiaConnections.set(ws, conn);
+
+    ws.on('message', (rawBuf) => {
+      ws.isAlive = true;
+      const now = Date.now();
+      if (now - conn.lastMsgWindow > 1000) {
+        conn.lastMsgWindow = now;
+        conn.msgCount = 0;
+      }
+      conn.msgCount += 1;
+      if (conn.msgCount > 60) {
+        mafiaSendTo(ws, { type: 'error', error: { code: 'RATE_LIMIT', message: 'Too many requests.' } });
+        return;
+      }
+
+      let msg: MafiaClientMessage;
+      try {
+        msg = JSON.parse(rawBuf.toString('utf8')) as MafiaClientMessage;
+      } catch {
+        mafiaSendTo(ws, { type: 'error', error: { code: 'BAD_JSON', message: 'Malformed payload.' } });
+        return;
+      }
+
+      if (msg.type === 'ping') {
+        mafiaSendTo(ws, { type: 'pong' });
+        return;
+      }
+
+      if (msg.type === 'room:create') {
+        if (conn.playerId && conn.roomCode) {
+          const oldRoom = mafiaEngine.getRoom(conn.roomCode);
+          if (oldRoom) mafiaEngine.leaveRoom(oldRoom, conn.playerId);
+          mafiaPlayerSockets.delete(conn.playerId);
+          conn.playerId = null;
+          conn.roomCode = null;
+        }
+        const rawRoomName = typeof msg.roomName === 'string' ? msg.roomName : '';
+        const visibility: MafiaRoomVisibility = msg.visibility === 'private' ? 'private' : 'public';
+        const createdRoom = mafiaEngine.createRoom(rawRoomName, visibility, persistedMafiaGardens, persistedActiveGarden);
+        const res = mafiaEngine.joinRoom(
+          createdRoom.code,
+          String(msg.name || ''),
+          msg.characterId,
+          typeof msg.orbitUid === 'string' ? msg.orbitUid : undefined,
+          typeof msg.avatarUrl === 'string' ? msg.avatarUrl : undefined
+        );
+        if (!res.ok) {
+          mafiaEngine.rooms.delete(createdRoom.code);
+          mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          return;
+        }
+        const { room, player } = res.value;
+        const previousWs = mafiaPlayerSockets.get(player.id);
+        if (previousWs && previousWs !== ws && previousWs.readyState === WebSocket.OPEN) {
+          const prevConn = mafiaConnections.get(previousWs);
+          if (prevConn) {
+            prevConn.playerId = null;
+            prevConn.roomCode = null;
+          }
+          previousWs.close(4001, 'Session moved to active connection');
+        }
+        conn.playerId = player.id;
+        conn.roomCode = room.code;
+        mafiaPlayerSockets.set(player.id, ws);
+        mafiaSendTo(ws, { type: 'auth:session', token: player.token, selfId: player.id, roomCode: room.code });
+        mafiaSendTo(ws, { type: 'snapshot', data: mafiaEngine.buildSnapshot(room, player) });
+        mafiaBroadcastRoom(room.code);
+        return;
+      }
+
+      if (msg.type === 'room:join') {
+        if (conn.playerId && conn.roomCode) {
+          const oldRoom = mafiaEngine.getRoom(conn.roomCode);
+          if (oldRoom) mafiaEngine.leaveRoom(oldRoom, conn.playerId);
+          mafiaPlayerSockets.delete(conn.playerId);
+        }
+        const res = mafiaEngine.joinRoom(
+          String(msg.roomCode || ''),
+          String(msg.name || ''),
+          msg.characterId,
+          typeof msg.orbitUid === 'string' ? msg.orbitUid : undefined,
+          typeof msg.avatarUrl === 'string' ? msg.avatarUrl : undefined
+        );
+        if (!res.ok) {
+          mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          return;
+        }
+        const { room, player } = res.value;
+        const previousWs = mafiaPlayerSockets.get(player.id);
+        if (previousWs && previousWs !== ws && previousWs.readyState === WebSocket.OPEN) {
+          const prevConn = mafiaConnections.get(previousWs);
+          if (prevConn) {
+            prevConn.playerId = null;
+            prevConn.roomCode = null;
+          }
+          previousWs.close(4001, 'Session moved to active connection');
+        }
+        conn.playerId = player.id;
+        conn.roomCode = room.code;
+        mafiaPlayerSockets.set(player.id, ws);
+        mafiaSendTo(ws, { type: 'auth:session', token: player.token, selfId: player.id, roomCode: room.code });
+        mafiaSendTo(ws, { type: 'snapshot', data: mafiaEngine.buildSnapshot(room, player) });
+        mafiaBroadcastRoom(room.code);
+        return;
+      }
+
+      if (msg.type === 'auth:reconnect') {
+        const res = mafiaEngine.reconnect(String(msg.roomCode || ''), String(msg.token || ''));
+        if (!res.ok) {
+          mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          return;
+        }
+        const { room, player } = res.value;
+        const existing = mafiaPlayerSockets.get(player.id);
+        if (existing && existing !== ws && existing.readyState === WebSocket.OPEN) {
+          const prevConn = mafiaConnections.get(existing);
+          if (prevConn) {
+            prevConn.playerId = null;
+            prevConn.roomCode = null;
+          }
+          existing.close(4001, 'Session replaced by reconnect');
+        }
+        conn.playerId = player.id;
+        conn.roomCode = room.code;
+        mafiaPlayerSockets.set(player.id, ws);
+        mafiaSendTo(ws, { type: 'auth:session', token: player.token, selfId: player.id, roomCode: room.code });
+        mafiaSendTo(ws, { type: 'snapshot', data: mafiaEngine.buildSnapshot(room, player) });
+        mafiaBroadcastRoom(room.code);
+        return;
+      }
+
+      if (!conn.playerId || !conn.roomCode) {
+        mafiaSendTo(ws, { type: 'error', error: { code: 'UNAUTHENTICATED', message: 'Join a room first.' } });
+        return;
+      }
+
+      const room = mafiaEngine.getRoom(conn.roomCode);
+      if (!room) {
+        mafiaSendTo(ws, { type: 'error', error: { code: 'ROOM_NOT_FOUND', message: 'Room no longer exists.' } });
+        return;
+      }
+
+      switch (msg.type) {
+        case 'room:leave': {
+          const code = room.code;
+          mafiaEngine.leaveRoom(room, conn.playerId);
+          mafiaPlayerSockets.delete(conn.playerId);
+          conn.playerId = null;
+          conn.roomCode = null;
+          mafiaBroadcastRoom(code);
+          break;
+        }
+        case 'room:select_character': {
+          const res = mafiaEngine.selectCharacter(room, conn.playerId, String(msg.characterId));
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'room:set_ready': {
+          const res = mafiaEngine.setReady(room, conn.playerId, Boolean(msg.ready));
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'room:update_settings': {
+          const res = mafiaEngine.updateSettings(room, conn.playerId, msg.settings || {});
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'room:kick': {
+          const targetId = String(msg.targetPlayerId || '');
+          const res = mafiaEngine.kickPlayer(room, conn.playerId, targetId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            const targetWs = mafiaPlayerSockets.get(targetId);
+            if (targetWs) {
+              const targetConn = mafiaConnections.get(targetWs);
+              if (targetConn) {
+                targetConn.playerId = null;
+                targetConn.roomCode = null;
+              }
+              mafiaPlayerSockets.delete(targetId);
+              mafiaSendTo(targetWs, { type: 'kicked', reason: 'Removed from the gathering by the host.' });
+            }
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'room:start_match': {
+          const res = mafiaEngine.startMatch(room, conn.playerId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'room:return_lobby': {
+          const res = mafiaEngine.returnToLobby(room, conn.playerId);
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'intro:skip': {
+          mafiaEngine.skipIntro(room, conn.playerId);
+          mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'move:update': {
+          const moved = mafiaEngine.updateMove(room, conn.playerId, msg.x, msg.y, msg.z, msg.yaw, msg.anim);
+          if (moved) {
+            mafiaBroadcastPublicExcept(room.code, conn.playerId, {
+              type: 'player:moved',
+              playerId: conn.playerId,
+              transform: { x: moved.x, y: moved.y, z: moved.z, yaw: moved.yaw, anim: moved.anim },
+              currentRoom: moved.currentRoom,
+            });
+          }
+          break;
+        }
+        case 'door:toggle': {
+          const res = mafiaEngine.toggleDoor(room, conn.playerId, String(msg.doorId));
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastAll(room.code, { type: 'door:updated', door: res.value });
+          break;
+        }
+        case 'kitchen:toggle': {
+          const res = mafiaEngine.toggleKitchen(room, conn.playerId, msg.targetId);
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else {
+            mafiaBroadcastAll(room.code, {
+              type: 'kitchen:updated',
+              kitchen: res.value.kitchen,
+              targetId: res.value.targetId,
+            });
+          }
+          break;
+        }
+        case 'bathroom:toggle': {
+          const res = mafiaEngine.toggleBathroom(room, conn.playerId, msg.targetId);
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else {
+            mafiaBroadcastAll(room.code, {
+              type: 'bathroom:updated',
+              bathroom: res.value.bathroom,
+              targetId: res.value.targetId,
+              actorId: conn.playerId,
+            });
+          }
+          break;
+        }
+        case 'mission:complete': {
+          const res = mafiaEngine.completeMission(room, conn.playerId, String(msg.missionId));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaSendTo(ws, {
+              type: 'notification',
+              level: 'info',
+              title: 'Objective Complete',
+              body: `${res.value.mission.title} recorded.`,
+            });
+            if (res.value.archiveJustUnlocked) {
+              mafiaBroadcastAll(room.code, {
+                type: 'notification',
+                level: 'urgent',
+                title: 'Vault Seal Released',
+                body: 'The Restricted Basement Archive is now accessible north of the Council Room.',
+              });
+            }
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'chat:send': {
+          const res = mafiaEngine.sendChat(
+            room,
+            conn.playerId,
+            msg.channel,
+            String(msg.text || ''),
+            msg.recipientId,
+            msg.topic
+          );
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            for (const rid of res.value.recipientIds) {
+              mafiaSendTo(mafiaPlayerSockets.get(rid), { type: 'chat:message', message: res.value.message });
+            }
+          }
+          break;
+        }
+        case 'recruitment:invite': {
+          const res = mafiaEngine.inviteRecruitment(
+            room,
+            conn.playerId,
+            String(msg.targetPlayerId),
+            String(msg.message || '')
+          );
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaSendPrivateState(room.code, conn.playerId);
+            mafiaSendPrivateState(room.code, res.value.toPlayerId);
+            mafiaSendTo(mafiaPlayerSockets.get(res.value.toPlayerId), {
+              type: 'notification',
+              level: 'urgent',
+              title: 'Private Invitation',
+              body: `${res.value.fromPlayerName} extended a confidential recruitment offer.`,
+            });
+          }
+          break;
+        }
+        case 'recruitment:respond': {
+          const res = mafiaEngine.respondRecruitment(
+            room,
+            conn.playerId,
+            String(msg.offerId),
+            Boolean(msg.accept)
+          );
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            for (const p of room.players.values()) {
+              if (p.faction === 'resistance' || p.id === conn.playerId) {
+                mafiaSendPrivateState(room.code, p.id);
+              }
+            }
+            if (res.value.joinedResistance) {
+              mafiaSendTo(ws, {
+                type: 'notification',
+                level: 'urgent',
+                title: 'Elimination Power Unlocked',
+                body: 'You are now a Recruited Independent. You can eliminate ordinary and Resistance players, but never Victor Black.',
+              });
+            }
+            mafiaSendTo(mafiaPlayerSockets.get(res.value.offer.fromPlayerId), {
+              type: 'notification',
+              level: res.value.joinedResistance ? 'info' : 'warning',
+              title: res.value.joinedResistance ? 'Recruitment Accepted' : 'Recruitment Declined',
+              body: res.value.joinedResistance
+                ? `${res.value.offer.toPlayerName} joined the Resistance channel and unlocked elimination power.`
+                : `${res.value.offer.toPlayerName} declined the offer privately.`,
+            });
+          }
+          break;
+        }
+        case 'player:eliminate': {
+          const res = mafiaEngine.eliminatePlayer(room, conn.playerId, String(msg.targetPlayerId || ''));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastAll(room.code, {
+              type: 'elimination:sequence',
+              playerId: res.value.targetId,
+              playerName: res.value.targetName,
+              reason: res.value.reason,
+            });
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'recruitment:eliminate_refuser': {
+          const res = mafiaEngine.eliminateRefusingIndependent(room, conn.playerId, String(msg.targetPlayerId));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastAll(room.code, {
+              type: 'elimination:sequence',
+              playerId: msg.targetPlayerId,
+              playerName: res.value.targetName,
+              reason: 'Quietly escorted from the estate',
+            });
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'capture:initiate': {
+          const res = mafiaEngine.initiateCapture(room, conn.playerId, String(msg.targetPlayerId));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else if (!res.value.triggered) {
+            mafiaSendTo(ws, {
+              type: 'notification',
+              level: 'info',
+              title: 'Inquiry Inconclusive',
+              body: 'No grounds were found to detain this guest.',
+            });
+          } else {
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'capture:respond': {
+          const res = mafiaEngine.respondCapture(room, conn.playerId, String(msg.eventId), msg.choice);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'capture:circle_vote': {
+          const capTarget = room.activeCapture
+            ? { id: room.activeCapture.capturedPlayerId, name: room.activeCapture.capturedPlayerName }
+            : null;
+          const res = mafiaEngine.voteCaptureDecision(room, conn.playerId, String(msg.eventId), msg.decision);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            if (res.value.resolved && res.value.outcome === 'reject' && capTarget) {
+              mafiaBroadcastAll(room.code, {
+                type: 'elimination:sequence',
+                playerId: capTarget.id,
+                playerName: capTarget.name,
+                reason: 'Removed following Circle inquiry',
+              });
+            }
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'meeting:call': {
+          const res = mafiaEngine.callMeeting(room, conn.playerId, String(msg.reason || ''));
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'meeting:accuse': {
+          const res = mafiaEngine.addAccusation(room, conn.playerId, String(msg.targetPlayerId), String(msg.note || ''));
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'meeting:vote': {
+          const res = mafiaEngine.castVote(room, conn.playerId, msg.targetPlayerId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            if (
+              res.value.allVoted &&
+              room.meeting?.result?.eliminatedPlayerId &&
+              room.meeting.result.eliminatedPlayerName
+            ) {
+              mafiaBroadcastAll(room.code, {
+                type: 'elimination:sequence',
+                playerId: room.meeting.result.eliminatedPlayerId,
+                playerName: room.meeting.result.eliminatedPlayerName,
+                reason: 'Removed by Council Vote',
+              });
+            }
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'player:confess_faction': {
+          const res = mafiaEngine.confessFaction(room, conn.playerId, msg.recipientId);
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'seat:toggle': {
+          const res = mafiaEngine.toggleSeat(room, conn.playerId, msg.seatIndex);
+          if (!res.ok) mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          else mafiaBroadcastRoom(room.code);
+          break;
+        }
+        case 'bicycle:mount': {
+          const res = mafiaEngine.mountBicycle(room, conn.playerId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastAll(room.code, { type: 'bicycle:sync', bicycle: res.value });
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'bicycle:dismount': {
+          const res = mafiaEngine.dismountBicycle(room, conn.playerId, msg.x, msg.z, msg.yaw);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastAll(room.code, { type: 'bicycle:sync', bicycle: res.value });
+            mafiaBroadcastRoom(room.code);
+          }
+          break;
+        }
+        case 'bicycle:control': {
+          const bicycle = mafiaEngine.updateBicycleControl(room, conn.playerId, {
+            x: Number(msg.x),
+            y: Number(msg.y),
+            z: Number(msg.z),
+            yaw: Number(msg.yaw),
+            speedMps: Number(msg.speedMps),
+            steerAngle: Number(msg.steerAngle),
+            leanAngle: Number(msg.leanAngle),
+            distance: Number(msg.distance),
+          });
+          if (bicycle) {
+            mafiaBroadcastPublicExcept(room.code, conn.playerId, {
+              type: 'bicycle:sync',
+              bicycle,
+            });
+          }
+          break;
+        }
+        case 'garden:place': {
+          const res = mafiaEngine.placeGardenItem(room, conn.playerId, {
+            id: msg.id,
+            catalogId: String(msg.catalogId || ''),
+            x: Number(msg.x),
+            z: Number(msg.z),
+            rotY: Number(msg.rotY || 0),
+            scale: msg.scale,
+          });
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'place',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+            for (const title of res.value.completedJobs) {
+              mafiaBroadcastAll(room.code, {
+                type: 'notification',
+                level: 'info',
+                title: 'Garden Job Complete',
+                body: `"${title}" is ready to claim in Garden Makeover.`,
+              });
+            }
+          }
+          break;
+        }
+        case 'garden:update': {
+          const res = mafiaEngine.updateGardenItem(room, conn.playerId, {
+            id: String(msg.id || ''),
+            x: msg.x,
+            z: msg.z,
+            rotY: msg.rotY,
+            scale: msg.scale,
+          });
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'update',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+          }
+          break;
+        }
+        case 'garden:remove': {
+          const res = mafiaEngine.removeGardenItem(room, conn.playerId, String(msg.id || ''));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'remove',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+          }
+          break;
+        }
+        case 'garden:undo': {
+          const res = mafiaEngine.undoGarden(room, conn.playerId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'undo',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+          }
+          break;
+        }
+        case 'garden:redo': {
+          const res = mafiaEngine.redoGarden(room, conn.playerId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'redo',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+          }
+          break;
+        }
+        case 'garden:clear': {
+          const res = mafiaEngine.clearGarden(room, conn.playerId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'clear',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+          }
+          break;
+        }
+        case 'garden:set_lighting': {
+          const res = mafiaEngine.setGardenLighting(room, conn.playerId, msg.lighting);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'lighting',
+            });
+          }
+          break;
+        }
+        case 'garden:apply_layout': {
+          const res = mafiaEngine.applyGardenLayout(room, conn.playerId, msg.presetId);
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'layout',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+            mafiaBroadcastAll(room.code, {
+              type: 'notification',
+              level: 'info',
+              title: 'Garden Updated',
+              body: `${res.value.actorName} switched to "${res.value.garden.activeLayoutName}".`,
+            });
+          }
+          break;
+        }
+        case 'garden:save_design': {
+          const res = mafiaEngine.saveGardenDesign(room, conn.playerId, String(msg.name || ''));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            writePersistedMafiaGardens([
+              res.value.savedDesign,
+              ...persistedMafiaGardens.filter((d) => d.id !== res.value.savedDesign.id),
+            ]);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'save',
+            });
+            mafiaSendTo(ws, {
+              type: 'notification',
+              level: 'info',
+              title: 'Garden Saved',
+              body: `"${res.value.savedDesign.name}" saved for future sessions.`,
+            });
+          }
+          break;
+        }
+        case 'garden:load_design': {
+          const res = mafiaEngine.loadGardenDesign(room, conn.playerId, String(msg.designId || ''));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            writePersistedActiveGarden(res.value.garden);
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'load',
+              canUndo: res.value.canUndo,
+              canRedo: res.value.canRedo,
+            });
+            mafiaBroadcastAll(room.code, {
+              type: 'notification',
+              level: 'info',
+              title: 'Garden Restored',
+              body: `${res.value.actorName} loaded "${res.value.designName}".`,
+            });
+          }
+          break;
+        }
+        case 'garden:job_accept': {
+          const res = mafiaEngine.acceptGardenJob(room, conn.playerId, String(msg.jobId || ''));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'job_accept',
+            });
+          }
+          break;
+        }
+        case 'garden:job_claim': {
+          const res = mafiaEngine.claimGardenJob(room, conn.playerId, String(msg.jobId || ''));
+          if (!res.ok) {
+            mafiaSendTo(ws, { type: 'error', error: { code: res.code, message: res.message } });
+          } else {
+            mafiaBroadcastAll(room.code, {
+              type: 'garden:updated',
+              garden: res.value.garden,
+              actorName: res.value.actorName,
+              action: 'job_claim',
+            });
+            mafiaBroadcastAll(room.code, {
+              type: 'notification',
+              level: 'info',
+              title: 'Garden Reward Claimed',
+              body: `${res.value.actorName} unlocked "${res.value.badgeTitle}" (+${res.value.rewardPoints} pts).`,
+            });
+          }
+          break;
+        }
+        case 'interact:object': {
+          break;
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      mafiaConnections.delete(ws);
+      if (conn.playerId && conn.roomCode) {
+        if (mafiaPlayerSockets.get(conn.playerId) === ws) {
+          mafiaPlayerSockets.delete(conn.playerId);
+        }
+        const room = mafiaEngine.getRoom(conn.roomCode);
+        if (room) {
+          mafiaEngine.markDisconnected(room, conn.playerId);
+          mafiaBroadcastRoom(room.code);
+        }
+      }
+    });
+  });
+
+  const mafiaTickInterval = setInterval(() => {
+    for (const room of mafiaEngine.rooms.values()) {
+      const tickRes = mafiaEngine.tick(room);
+      if (tickRes.expired) continue;
+      if (tickRes.eliminated) {
+        mafiaBroadcastAll(room.code, {
+          type: 'elimination:sequence',
+          ...tickRes.eliminated,
+        });
+      }
+      if (tickRes.stateChanged) {
+        mafiaBroadcastRoom(room.code);
+      }
+    }
+  }, 1000);
+
+  mafiaWss.on('close', () => {
+    clearInterval(mafiaTickInterval);
   });
 
   httpServer.listen(PORT, '0.0.0.0', () => {

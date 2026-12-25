@@ -14,6 +14,7 @@ import {
   Bell,
   Compass,
   Gamepad2,
+  Gift,
   Home,
   Loader2,
   MessageCircle,
@@ -45,6 +46,7 @@ import {
   getUserPublic,
   updateUserPresence,
 } from './lib/orbitApi';
+import { attributeReferralAfterAuth, captureReferralCodeFromUrl } from './lib/referralApi';
 import { formatReadableError } from './lib/validation';
 import type {
   Community,
@@ -76,6 +78,7 @@ import { PostCard } from './components/PostCard';
 import { PostComposer } from './components/PostComposer';
 import { ProfileSetupWizard } from './components/ProfileSetupWizard';
 import { ProfileView } from './components/ProfileView';
+import { InviteEarnView } from './components/InviteEarnView';
 import { SettingsView } from './components/SettingsView';
 
 function OrbitShell() {
@@ -185,6 +188,8 @@ function OrbitShell() {
         profile.profileCompleted ||
           localStorage.getItem(`orbit_onboarding_seen_${user.uid}`) === '1'
       );
+      // Idempotently attribute first-touch referral code once verified (never overwrites existing attribution)
+      void attributeReferralAfterAuth(profile);
     } catch (err) {
       console.error('Failed to ensure authenticated user profile:', err);
     } finally {
@@ -192,9 +197,10 @@ function OrbitShell() {
     }
   }, []);
 
-  // Initialize Google Analytics 4
+  // Initialize Google Analytics 4 and capture incoming referral code immediately on mount
   React.useEffect(() => {
     void initAnalytics();
+    captureReferralCodeFromUrl();
   }, []);
 
   // Auth Readiness Gate
@@ -686,6 +692,20 @@ function OrbitShell() {
     const params = new URLSearchParams(window.location.search);
     const targetUsername = params.get('u')?.trim().toLowerCase();
     const targetPostId = params.get('post')?.trim();
+    const targetMafia = params.get('mafia')?.trim() || params.get('room')?.trim();
+    const targetLive = (params.get('live') || '').replace(/[^a-zA-Z0-9]/g, '');
+
+    if (targetLive.length >= 4) {
+      handledDeepLinkRef.current = true;
+      setView('live');
+      return;
+    }
+
+    if (targetMafia) {
+      handledDeepLinkRef.current = true;
+      setView('gaming');
+      return;
+    }
 
     if (!targetUsername && !targetPostId) {
       handledDeepLinkRef.current = true;
@@ -750,6 +770,7 @@ function OrbitShell() {
         title: 'ORBIT — Profile',
       },
       settings: { path: '/settings', title: 'ORBIT — Settings' },
+      invite: { path: '/invite', title: 'ORBIT — Invite & Earn' },
     };
 
     const target = routeMap[view] || routeMap.home;
@@ -788,9 +809,9 @@ function OrbitShell() {
   // Loading gate
   if (!authReady || (isAccountVerified(authUser) && loadingProfile && !realCurrentUser)) {
     return (
-      <div className="min-h-screen bg-[#09090D] flex flex-col items-center justify-center gap-3">
+      <div className="min-h-screen bg-[var(--bg-primary)] flex flex-col items-center justify-center gap-3">
         <OrbitLogoMark size={40} />
-        <Loader2 className="w-5 h-5 text-[#F43F8E] animate-spin" />
+        <Loader2 className="w-5 h-5 text-[var(--accent-primary)] animate-spin" />
       </div>
     );
   }
@@ -855,6 +876,7 @@ function OrbitShell() {
   }> = [
     { id: 'home', label: 'Public Feed', icon: Home },
     { id: 'orbit-it', label: 'ORBIT IT', icon: Orbit },
+    { id: 'invite', label: 'Invite & Earn', icon: Gift },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -874,9 +896,9 @@ function OrbitShell() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#09090D] text-[#F8F8FA]">
+    <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
       {/* Mobile Compact Header */}
-      <header className="lg:hidden sticky top-0 z-30 h-13 bg-[#09090D]/95 backdrop-blur-md border-b border-white/[0.08] px-3.5 flex items-center justify-between">
+      <header className="lg:hidden sticky top-0 z-30 h-13 bg-[var(--bg-primary)]/95 backdrop-blur-md border-b border-[var(--border-color)] px-3.5 flex items-center justify-between">
         <button
           type="button"
           onClick={() => setView('messages')}
@@ -892,8 +914,8 @@ function OrbitShell() {
             onClick={() => setView('orbit-it')}
             className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
               view === 'orbit-it'
-                ? 'bg-[#F43F8E]/15 border-[#F43F8E]'
-                : 'border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A]'
+                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+                : 'border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)]'
             }`}
           >
             <OrbitItCameraLogo size={22} animated={false} />
@@ -918,16 +940,28 @@ function OrbitShell() {
             onClick={() => setView('notifications')}
             className={`relative min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
               view === 'notifications'
-                ? 'bg-[#F43F8E]/15 border-[#F43F8E] text-[#FF7EB6]'
-                : 'border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#E5E4EE]'
+                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-soft)]'
+                : 'border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-[var(--text-primary)]'
             }`}
           >
             <Bell className="w-4 h-4" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-[#F43F8E] text-white text-[10px] font-bold tabular-nums">
+              <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-[var(--accent-primary)] text-[var(--button-primary-text)] text-[10px] font-bold tabular-nums">
                 {unreadNotificationsCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            aria-label="Invite & Earn"
+            onClick={() => setView('invite')}
+            className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
+              view === 'invite'
+                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-soft)]'
+                : 'border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-[var(--text-primary)]'
+            }`}
+          >
+            <Gift className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -935,8 +969,8 @@ function OrbitShell() {
             onClick={() => setView('settings')}
             className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center transition-colors ${
               view === 'settings'
-                ? 'bg-[#F43F8E]/15 border-[#F43F8E] text-[#FF7EB6]'
-                : 'border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#9A98A8]'
+                ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-soft)]'
+                : 'border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-[var(--text-secondary)]'
             }`}
           >
             <Settings className="w-4 h-4" />
@@ -947,7 +981,7 @@ function OrbitShell() {
       {/* Main Desktop Container */}
       <div className="max-w-[1400px] mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-5 lg:py-6 pb-20 lg:pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Left Navigation Sidebar (Desktop) */}
-        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between sticky top-6 bg-[#111118] border border-white/[0.08] rounded-3xl p-4 min-h-[calc(100vh-3.25rem)] shadow-[0_14px_40px_-14px_rgba(0,0,0,0.8)]">
+        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between sticky top-6 bg-[#111118] border border-[var(--border-color)] rounded-3xl p-4 min-h-[calc(100vh-3.25rem)] shadow-[0_14px_40px_-14px_rgba(0,0,0,0.8)]">
           <div>
             <button
               type="button"
@@ -974,8 +1008,8 @@ function OrbitShell() {
                     }}
                     className={`w-full px-3 py-2.5 rounded-2xl flex items-center justify-between text-sm font-semibold transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-[#F43F8E]/15 text-[#FF7EB6] border border-[#F43F8E]/25'
-                        : 'text-[#D4D2DF] hover:text-white hover:bg-[#181822] border border-transparent'
+                        ? 'bg-[var(--accent-tint)] text-[var(--accent-soft)] border border-[var(--accent-border)]'
+                        : 'text-[#D4D2DF] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)] border border-transparent'
                     }`}
                   >
                     <span className="inline-flex items-center gap-3">
@@ -983,7 +1017,7 @@ function OrbitShell() {
                       <span>{item.label}</span>
                     </span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#F43F8E] text-white text-[10px] font-bold tabular-nums">
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent-primary)] text-[var(--button-primary-text)] text-[10px] font-bold tabular-nums">
                         {item.badge}
                       </span>
                     )}
@@ -992,7 +1026,7 @@ function OrbitShell() {
               })}
             </nav>
 
-            <div className="my-4 border-t border-white/[0.08]" />
+            <div className="my-4 border-t border-[var(--border-color)]" />
 
             <nav aria-label="More options" className="space-y-1">
               {secondaryNavItems.map((item) => {
@@ -1005,8 +1039,8 @@ function OrbitShell() {
                     onClick={() => setView(item.id)}
                     className={`w-full px-3 py-2 rounded-2xl flex items-center justify-between text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[#F43F8E]/15 text-[#FF7EB6] font-semibold'
-                        : 'text-[#9A98A8] hover:text-white hover:bg-[#181822]'
+                        ? 'bg-[var(--accent-tint)] text-[var(--accent-soft)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2.5">
@@ -1020,7 +1054,7 @@ function OrbitShell() {
                       </span>
                     </span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#F43F8E] text-white text-[10px] font-bold tabular-nums">
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent-primary)] text-[var(--button-primary-text)] text-[10px] font-bold tabular-nums">
                         {item.badge}
                       </span>
                     )}
@@ -1048,14 +1082,14 @@ function OrbitShell() {
           <button
             type="button"
             onClick={() => openProfile(currentUser.uid)}
-            className="mt-6 pt-4 border-t border-white/[0.08] flex items-center gap-2.5 text-left hover:opacity-85 transition-opacity"
+            className="mt-6 pt-4 border-t border-[var(--border-color)] flex items-center gap-2.5 text-left hover:opacity-85 transition-opacity"
           >
             <OrbitAvatar src={currentUser.avatarUrl} name={currentUser.displayName} size="sm" />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#F8F8FA] truncate">
+              <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
                 {currentUser.displayName}
               </p>
-              <p className="text-[11px] text-[#9A98A8] truncate">@{currentUser.username}</p>
+              <p className="text-[11px] text-[var(--text-secondary)] truncate">@{currentUser.username}</p>
             </div>
           </button>
         </aside>
@@ -1063,19 +1097,24 @@ function OrbitShell() {
         {/* Central Main Column */}
         <main
           className={
-            view === 'messages' || view === 'orbit-it' || view === 'gaming' || view === 'live'
+            view === 'messages' ||
+            view === 'orbit-it' ||
+            view === 'gaming' ||
+            view === 'live' ||
+            view === 'settings' ||
+            view === 'invite'
               ? 'lg:col-span-9 xl:col-span-10 min-w-0'
               : 'lg:col-span-6 xl:col-span-7 min-w-0 space-y-5'
           }
         >
           {legacyGuestBanner && (
-            <div className="p-3 rounded-2xl bg-[#16161F] border border-white/[0.08] flex items-start justify-between gap-3 text-xs text-[#C6C4D2]">
+            <div className="p-3 rounded-2xl bg-[var(--input-background)] border border-[var(--border-color)] flex items-start justify-between gap-3 text-xs text-[var(--text-body)]">
               <span>{legacyGuestBanner}</span>
               <button
                 type="button"
                 onClick={() => setLegacyGuestBanner('')}
                 aria-label="Dismiss notice"
-                className="p-0.5 text-[#9A98A8] hover:text-white shrink-0"
+                className="p-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1091,14 +1130,14 @@ function OrbitShell() {
               />
 
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <div className="flex items-center gap-1 p-1 bg-[#13131A] border border-white/[0.08] rounded-xl">
+                <div className="flex items-center gap-1 p-1 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl">
                   <button
                     type="button"
                     onClick={() => setFeedFilter('all')}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       feedFilter === 'all'
-                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
-                        : 'text-[#9A98A8] hover:text-white'
+                        ? 'bg-[var(--accent-tint-strong)] text-[var(--accent-soft)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     All updates
@@ -1114,8 +1153,8 @@ function OrbitShell() {
                     }}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       feedFilter === 'following'
-                        ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
-                        : 'text-[#9A98A8] hover:text-white'
+                        ? 'bg-[var(--accent-tint-strong)] text-[var(--accent-soft)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     Following
@@ -1244,7 +1283,7 @@ function OrbitShell() {
                     <button
                       type="button"
                       onClick={() => setView('messages')}
-                      className="px-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-sm font-medium text-[#E5E4EE]"
+                      className="px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-sm font-medium text-[var(--text-primary)]"
                     >
                       Back to Messages
                     </button>
@@ -1328,8 +1367,8 @@ function OrbitShell() {
           {view === 'gaming' &&
             (isGuestActive ? (
               <EmptyState
-                title="IMPOSTERVERSE requires an account"
-                description="Sign in or create an ORBIT account to create or join live multiplayer IMPOSTERVERSE matches."
+                title="MAFIAnight requires an account"
+                description="Sign in or create an ORBIT account to create or join live multiplayer MAFIAnight matches."
                 action={
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
@@ -1342,7 +1381,7 @@ function OrbitShell() {
                     <button
                       type="button"
                       onClick={() => setView('messages')}
-                      className="px-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-sm font-medium text-[#E5E4EE]"
+                      className="px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-sm font-medium text-[var(--text-primary)]"
                     >
                       Back to Messages
                     </button>
@@ -1355,9 +1394,6 @@ function OrbitShell() {
                 allUsers={allUsers}
                 followingIds={followingIds}
                 blockedUserIds={blockedUserIds}
-                onReportUser={(targetUid, label) =>
-                  setReportTarget({ type: 'user', id: targetUid, label })
-                }
               />
             ))}
 
@@ -1369,6 +1405,17 @@ function OrbitShell() {
               onOpenProfile={openProfile}
               onOpenCommunity={openCommunity}
               onOpenConversation={openConversation}
+              onOpenInvite={() => setView('invite')}
+            />
+          )}
+
+          {view === 'invite' && (
+            <InviteEarnView
+              profile={isGuestActive ? null : realCurrentUser}
+              isGuest={isGuestActive}
+              onRequireAuth={setAuthPromptReason}
+              onOpenProfile={openProfile}
+              onOpenThemeStudio={() => setView('settings')}
             />
           )}
 
@@ -1388,6 +1435,7 @@ function OrbitShell() {
               onRequireAuth={setAuthPromptReason}
               onEditProfile={() => setEditingProfile(true)}
               onOpenSettings={() => setView('settings')}
+              onOpenInvite={() => setView('invite')}
               onOpenProfile={openProfile}
               onOpenCommunity={openCommunity}
               onOpenConversation={openConversation}
@@ -1428,7 +1476,12 @@ function OrbitShell() {
         </main>
 
         {/* Right Discovery Sidebar (Desktop) */}
-        {view !== 'messages' && view !== 'orbit-it' && view !== 'gaming' && view !== 'live' && (
+        {view !== 'messages' &&
+          view !== 'orbit-it' &&
+          view !== 'gaming' &&
+          view !== 'live' &&
+          view !== 'settings' &&
+          view !== 'invite' && (
           <aside className="hidden lg:block lg:col-span-3 space-y-5 sticky top-6">
             {/* Global Search Box */}
             <form
@@ -1438,34 +1491,34 @@ function OrbitShell() {
               }}
               className="relative"
             >
-              <Search className="w-4 h-4 text-[#7D7B8E] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={headerSearch}
                 onChange={(e) => setHeaderSearch(e.target.value)}
                 placeholder="Search ORBIT..."
-                className="w-full pl-9 pr-4 py-2.5 rounded-2xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:border-[#F43F8E] focus:outline-none"
+                className="w-full pl-9 pr-4 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
               />
             </form>
 
             {/* Suggested Connections (Real registered users only) */}
-            <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 sm:p-5">
               <div className="flex items-center justify-between mb-3.5">
-                <h2 className="font-display text-sm font-bold text-[#F8F8FA]">People on ORBIT</h2>
+                <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">People on ORBIT</h2>
                 <button
                   type="button"
                   onClick={() => setView('explore')}
-                  className="text-xs font-medium text-[#FF7EB6] hover:underline"
+                  className="text-xs font-medium text-[var(--accent-soft)] hover:underline"
                 >
                   See all
                 </button>
               </div>
               {usersLoading && allUsers.length === 0 ? (
-                <p className="text-xs text-[#9A98A8]">Loading registered users...</p>
+                <p className="text-xs text-[var(--text-secondary)]">Loading registered users...</p>
               ) : usersError && allUsers.length === 0 ? (
                 <p className="text-xs text-red-400">{usersError}</p>
               ) : suggestedUsers.length === 0 ? (
-                <p className="text-xs text-[#9A98A8] leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   No new user suggestions right now. Invite friends or explore Communities.
                 </p>
               ) : (
@@ -1479,10 +1532,10 @@ function OrbitShell() {
                       >
                         <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="sm" orbitRing={false} />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#F8F8FA] truncate hover:text-[#FF7EB6]">
+                          <p className="text-xs font-semibold text-[var(--text-primary)] truncate hover:text-[var(--accent-soft)]">
                             {u.displayName}
                           </p>
-                          <p className="text-[11px] text-[#9A98A8] truncate">@{u.username}</p>
+                          <p className="text-[11px] text-[var(--text-secondary)] truncate">@{u.username}</p>
                         </div>
                       </button>
                       <button
@@ -1494,7 +1547,7 @@ function OrbitShell() {
                           }
                           void followUser(currentUser, u.uid);
                         }}
-                        className="px-2.5 py-1.5 rounded-xl bg-[#F43F8E]/15 hover:bg-[#F43F8E] text-[#FF7EB6] hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors shrink-0"
+                        className="px-2.5 py-1.5 rounded-xl bg-[var(--accent-tint)] hover:bg-[var(--accent-primary)] text-[var(--accent-soft)] hover:text-[var(--button-primary-text)] text-xs font-medium inline-flex items-center gap-1 transition-colors shrink-0"
                       >
                         <UserPlus className="w-3 h-3" />
                         Follow
@@ -1506,10 +1559,10 @@ function OrbitShell() {
             </div>
 
             {/* Trending Topics (Computed strictly from real posts) */}
-            <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
-              <h2 className="font-display text-sm font-bold text-[#F8F8FA] mb-3">Trending topics</h2>
+            <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 sm:p-5">
+              <h2 className="font-display text-sm font-bold text-[var(--text-primary)] mb-3">Trending topics</h2>
               {trendingTopics.length === 0 ? (
-                <p className="text-xs text-[#9A98A8] leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   Topics will appear here as people publish posts with #hashtags.
                 </p>
               ) : (
@@ -1519,10 +1572,10 @@ function OrbitShell() {
                       key={tag}
                       type="button"
                       onClick={() => openExploreWithQuery(`#${tag}`)}
-                      className="w-full flex items-center justify-between text-left hover:bg-[#1B1B26] px-2.5 py-1.5 rounded-xl transition-colors"
+                      className="w-full flex items-center justify-between text-left hover:bg-[var(--bg-card-elevated)] px-2.5 py-1.5 rounded-xl transition-colors"
                     >
-                      <span className="text-xs font-medium text-[#FF7EB6]">#{tag}</span>
-                      <span className="text-[11px] text-[#9A98A8] tabular-nums">
+                      <span className="text-xs font-medium text-[var(--accent-soft)]">#{tag}</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                         {count} {count === 1 ? 'post' : 'posts'}
                       </span>
                     </button>
@@ -1532,22 +1585,22 @@ function OrbitShell() {
             </div>
 
             {/* Recommended Communities */}
-            <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 sm:p-5">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display text-sm font-bold text-[#F8F8FA]">Communities</h2>
+                <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">Communities</h2>
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedCommunityId(null);
                     setView('circles');
                   }}
-                  className="text-xs font-medium text-[#FF7EB6] hover:underline"
+                  className="text-xs font-medium text-[var(--accent-soft)] hover:underline"
                 >
                   Browse
                 </button>
               </div>
               {communities.length === 0 ? (
-                <p className="text-xs text-[#9A98A8] leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   No communities created yet. Start the first public space!
                 </p>
               ) : (
@@ -1557,11 +1610,11 @@ function OrbitShell() {
                       key={circle.id}
                       type="button"
                       onClick={() => openCommunity(circle.id)}
-                      className="w-full flex items-center justify-between gap-2 text-left hover:bg-[#1B1B26] p-2 rounded-xl transition-colors"
+                      className="w-full flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-card-elevated)] p-2 rounded-xl transition-colors"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#F8F8FA] truncate">{circle.name}</p>
-                        <p className="text-[11px] text-[#9A98A8] truncate tabular-nums">
+                        <p className="text-xs font-semibold text-[var(--text-primary)] truncate">{circle.name}</p>
+                        <p className="text-[11px] text-[var(--text-secondary)] truncate tabular-nums">
                           {circle.membersCount} {circle.membersCount === 1 ? 'member' : 'members'} · {circle.category}
                         </p>
                       </div>
@@ -1577,7 +1630,7 @@ function OrbitShell() {
       {/* Mobile 6-Option Bottom Navigation: Messages | Discover | Communities | Live | Gaming | Profile */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 pb-safe bg-[#0D0D14]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-6 items-center px-1"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 pb-safe bg-[var(--bg-sidebar)]/95 backdrop-blur-md border-t border-[var(--border-color)] grid grid-cols-6 items-center px-1"
       >
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
@@ -1594,12 +1647,12 @@ function OrbitShell() {
                 setView(item.id);
               }}
               className={`relative flex flex-col items-center justify-center min-h-[48px] h-full gap-0.5 transition-colors ${
-                active ? 'text-[#FF6AA8]' : 'text-[#8C8A9B] hover:text-white'
+                active ? 'text-[var(--accent-soft)]' : 'text-[#8C8A9B] hover:text-[var(--text-primary)]'
               }`}
             >
               <div
                 className={`px-2.5 py-1 rounded-full transition-colors ${
-                  active ? 'bg-[#F43F8E]/15' : ''
+                  active ? 'bg-[var(--accent-tint)]' : ''
                 }`}
               >
                 <Icon className="w-[18px] h-[18px]" />
@@ -1608,7 +1661,7 @@ function OrbitShell() {
                 {item.label}
               </span>
               {typeof item.badge === 'number' && item.badge > 0 && (
-                <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#F43F8E] text-white text-[9px] font-bold tabular-nums inline-flex items-center justify-center">
+                <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[var(--accent-primary)] text-[var(--button-primary-text)] text-[9px] font-bold tabular-nums inline-flex items-center justify-center">
                   {item.badge}
                 </span>
               )}
@@ -1632,13 +1685,13 @@ function OrbitShell() {
 
       {authPromptReason && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#13131A] border border-white/[0.08] rounded-2xl p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-bold text-[#F8F8FA]">
+                <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
                   Account required
                 </h2>
-                <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+                <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
                   You are currently browsing ORBIT as a guest. Sign in or create an account to {authPromptReason}. Your registered data stays separate from guest browsing.
                 </p>
               </div>
@@ -1646,7 +1699,7 @@ function OrbitShell() {
                 type="button"
                 aria-label="Close"
                 onClick={() => setAuthPromptReason(null)}
-                className="p-1.5 rounded-xl text-[#9A98A8] hover:text-white hover:bg-[#1E1E2A]"
+                className="p-1.5 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-background)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1662,7 +1715,7 @@ function OrbitShell() {
               <button
                 type="button"
                 onClick={() => setAuthPromptReason(null)}
-                className="w-full py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-xs font-medium text-[#C6C4D2] transition-colors"
+                className="w-full py-2.5 px-4 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-xs font-medium text-[var(--text-body)] transition-colors"
               >
                 Continue browsing as Guest
               </button>

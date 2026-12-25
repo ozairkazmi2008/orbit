@@ -693,29 +693,29 @@ export function OrbitItView({
         onClick={() => toggleRecipient(u.uid)}
         className={`w-full min-h-[54px] px-3 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
           selected
-            ? 'bg-[#F43F8E]/15 border-[#F43F8E]'
-            : 'bg-[#181822] border-white/[0.08] hover:bg-white/[0.04]'
+            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)]'
+            : 'bg-[var(--hover-background)] border-[var(--border-color)] hover:bg-[var(--subtle-overlay)]'
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
           <OrbitAvatar src={u.avatarUrl} name={u.displayName} size="sm" orbitRing={selected} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <p className="text-sm font-semibold text-[#F8F8FA] truncate">{u.displayName}</p>
+              <p className="text-sm font-semibold text-[var(--text-primary)] truncate">{u.displayName}</p>
               {isFriend && (
-                <span className="px-1.5 py-0.5 rounded bg-[#F43F8E]/15 text-[#FF7EB6] text-[10px] font-semibold shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-[var(--accent-tint)] text-[var(--accent-soft)] text-[10px] font-semibold shrink-0">
                   Following
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#9A98A8] truncate">@{u.username}</p>
+            <p className="text-xs text-[var(--text-secondary)] truncate">@{u.username}</p>
           </div>
         </div>
         <span
           className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
             selected
-              ? 'bg-[#F43F8E] border-[#F43F8E] text-white'
-              : 'border-white/20 bg-[#13131A]'
+              ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--button-primary-text)]'
+              : 'border-[var(--border-strong)] bg-[var(--bg-card)]'
           }`}
         >
           {selected && <Check className="w-3.5 h-3.5" />}
@@ -727,14 +727,14 @@ export function OrbitItView({
   return (
     <div className="orbit-camera-enter space-y-4">
       {/* Header Bar */}
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <OrbitItCameraLogo size={36} animated />
           <div className="min-w-0">
-            <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#F8F8FA]">
+            <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)]">
               ORBIT IT
             </h1>
-            <p className="text-xs text-[#9A98A8] truncate">
+            <p className="text-xs text-[var(--text-secondary)] truncate">
               {stage === 'camera' && 'Capture a moment with live planetary filters'}
               {stage === 'preview' && 'Preview your snap & pick disappearing mode'}
               {stage === 'send-to' && 'Send privately to friends (individual DMs)'}
@@ -746,7 +746,7 @@ export function OrbitItView({
         <button
           type="button"
           onClick={onBackHome}
-          className="min-h-[40px] px-3 py-1.5 rounded-xl border border-white/[0.08] text-xs font-medium text-[#C6C4D2] hover:text-[#F8F8FA] hover:bg-white/[0.04] inline-flex items-center gap-1.5 shrink-0 transition-colors"
+          className="min-h-[40px] px-3 py-1.5 rounded-xl border border-[var(--border-color)] text-xs font-medium text-[var(--text-body)] hover:text-[var(--text-primary)] hover:bg-[var(--subtle-overlay)] inline-flex items-center gap-1.5 shrink-0 transition-colors"
         >
           <X className="w-4 h-4" />
           <span>Close</span>
@@ -765,7 +765,7 @@ export function OrbitItView({
                 aria-label={flashMode === 'on' ? 'Turn flash off' : 'Turn flash on'}
                 className={`min-h-[44px] px-3 rounded-full backdrop-blur-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   flashMode === 'on'
-                    ? 'bg-[#F43F8E] text-white'
+                    ? 'bg-[var(--accent-primary)] text-[var(--button-primary-text)]'
                     : 'bg-black/45 text-white/90 hover:bg-black/65'
                 }`}
               >
@@ -875,7 +875,7 @@ export function OrbitItView({
 
             {/* Camera Permission / Fallback Overlay */}
             {cameraStatus === 'error' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-white px-6 text-center bg-[#1A1315]">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-[var(--text-primary)] px-6 text-center bg-[#1A1315]">
                 <OrbitItCameraLogo size={56} animated />
                 <div className="space-y-1.5 max-w-xs">
                   <p className="font-display text-base font-bold">Camera access needed</p>
@@ -893,7 +893,7 @@ export function OrbitItView({
                   <button
                     type="button"
                     onClick={() => fallbackInputRef.current?.click()}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[var(--text-primary)] text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <ImagePlus className="w-4 h-4" />
                     <span>Choose photo / video</span>
@@ -904,7 +904,7 @@ export function OrbitItView({
           </div>
 
           {/* Bottom Controls Dock: 12 Filters Carousel + Mode Switch + Shutter */}
-          <div className="bg-[#1F171A] px-3 pt-3 pb-4 space-y-3.5 border-t border-white/10">
+          <div className="bg-[#1F171A] px-3 pt-3 pb-4 space-y-3.5 border-t border-[var(--border-color)]">
             {/* 12 Live Filters Carousel */}
             <div
               role="listbox"
@@ -962,15 +962,15 @@ export function OrbitItView({
 
               {/* Center Shutter + Mode Pills */}
               <div className="flex flex-col items-center gap-2.5">
-                <div className="inline-flex rounded-full bg-black/40 p-0.5 border border-white/10">
+                <div className="inline-flex rounded-full bg-black/40 p-0.5 border border-[var(--border-color)]">
                   <button
                     type="button"
                     disabled={recording}
                     onClick={() => setCaptureMode('photo')}
                     className={`px-3.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
                       captureMode === 'photo'
-                        ? 'bg-[#F43F8E] text-white'
-                        : 'text-white/70 hover:text-white'
+                        ? 'bg-[var(--accent-primary)] text-[var(--button-primary-text)]'
+                        : 'text-white/70 hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Camera className="w-3.5 h-3.5" />
@@ -982,8 +982,8 @@ export function OrbitItView({
                     onClick={() => setCaptureMode('video')}
                     className={`px-3.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
                       captureMode === 'video'
-                        ? 'bg-[#F43F8E] text-white'
-                        : 'text-white/70 hover:text-white'
+                        ? 'bg-[var(--accent-primary)] text-[var(--button-primary-text)]'
+                        : 'text-white/70 hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Video className="w-3.5 h-3.5" />
@@ -1096,7 +1096,7 @@ export function OrbitItView({
             </div>
           </div>
 
-          <div className="bg-[#1F171A] p-4 space-y-3 border-t border-white/10 text-white">
+          <div className="bg-[#1F171A] p-4 space-y-3 border-t border-[var(--border-color)] text-[var(--text-primary)]">
             {/* Allow tweaking filter on captured photos right inside Preview */}
             {capturedKind === 'image' && rawPhotoSourceUrl && (
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -1112,8 +1112,8 @@ export function OrbitItView({
                       }}
                       className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                         selected
-                          ? 'bg-[#F43F8E] border-[#FF7EB6] text-white'
-                          : 'bg-white/5 border-white/15 text-white/75 hover:text-white'
+                          ? 'bg-[var(--accent-primary)] border-[#FF7EB6] text-[var(--button-primary-text)]'
+                          : 'bg-white/5 border-[var(--border-strong)] text-white/75 hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {f.name}
@@ -1130,7 +1130,7 @@ export function OrbitItView({
               maxLength={240}
               onChange={(e) => setCaption(e.target.value)}
               placeholder="Add a caption to your snap..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder:text-white/50 focus:border-[#FF7EB6] focus:outline-none"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-[var(--border-strong)] text-sm text-white placeholder:text-white/50 focus:border-[#FF7EB6] focus:outline-none"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1140,8 +1140,8 @@ export function OrbitItView({
                   onClick={() => setViewMode('once')}
                   className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                     viewMode === 'once'
-                      ? 'bg-[#F43F8E] text-white'
-                      : 'text-white/75 hover:text-white'
+                      ? 'bg-[var(--accent-primary)] text-[var(--button-primary-text)]'
+                      : 'text-white/75 hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Flame className="w-3.5 h-3.5" />
@@ -1152,8 +1152,8 @@ export function OrbitItView({
                   onClick={() => setViewMode('timed_24h')}
                   className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                     viewMode === 'timed_24h'
-                      ? 'bg-[#F43F8E] text-white'
-                      : 'text-white/75 hover:text-white'
+                      ? 'bg-[var(--accent-primary)] text-[var(--button-primary-text)]'
+                      : 'text-white/75 hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5" />
@@ -1179,19 +1179,19 @@ export function OrbitItView({
 
       {/* STAGE 3: MULTI-RECIPIENT SEND TO SCREEN (INDIVIDUAL PRIVATE DMs ONLY) */}
       {stage === 'send-to' && (
-        <div className="orbit-sheet-up bg-[#13131A] border border-white/[0.08] rounded-2xl overflow-hidden max-w-xl mx-auto">
-          <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
+        <div className="orbit-sheet-up bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl overflow-hidden max-w-xl mx-auto">
+          <div className="px-4 py-3.5 border-b border-[var(--border-color)] flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setStage('preview')}
-              className="min-h-[40px] px-2.5 rounded-xl text-xs font-medium text-[#C6C4D2] hover:text-[#F8F8FA] hover:bg-white/[0.06] inline-flex items-center gap-1 transition-colors"
+              className="min-h-[40px] px-2.5 rounded-xl text-xs font-medium text-[var(--text-body)] hover:text-[var(--text-primary)] hover:bg-[var(--subtle-overlay-strong)] inline-flex items-center gap-1 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Preview</span>
             </button>
             <div className="text-center">
-              <h2 className="font-display text-sm font-bold text-[#F8F8FA]">Send Snap To</h2>
-              <p className="text-[11px] text-[#9A98A8]">
+              <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">Send Snap To</h2>
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 Delivers privately into each friend&apos;s own DM chat
               </p>
             </div>
@@ -1199,28 +1199,28 @@ export function OrbitItView({
               type="button"
               onClick={toggleSelectAllVisible}
               disabled={eligibleRecipients.length === 0}
-              className="min-h-[40px] px-3 rounded-xl bg-[#F43F8E]/15 hover:bg-[#F43F8E] text-[#FF7EB6] hover:text-white text-xs font-semibold transition-colors disabled:opacity-40"
+              className="min-h-[40px] px-3 rounded-xl bg-[var(--accent-tint)] hover:bg-[var(--accent-primary)] text-[var(--accent-soft)] hover:text-[var(--button-primary-text)] text-xs font-semibold transition-colors disabled:opacity-40"
             >
               {allVisibleSelected ? 'Deselect All' : 'Select All'}
             </button>
           </div>
 
-          <div className="p-4 space-y-3 border-b border-white/[0.08] bg-[#16161F]">
+          <div className="p-4 space-y-3 border-b border-[var(--border-color)] bg-[var(--input-background)]">
             {/* Mini Snap Thumbnail Strip */}
-            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#13131A] border border-white/[0.08]">
+            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
               <div className="w-12 h-14 rounded-lg overflow-hidden bg-black shrink-0 flex items-center justify-center">
                 {capturedKind === 'image' && capturedUrl ? (
                   <img src={capturedUrl} alt="Snap thumbnail" className="w-full h-full object-cover" />
                 ) : (
-                  <Film className="w-5 h-5 text-[#FF7EB6]" />
+                  <Film className="w-5 h-5 text-[var(--accent-soft)]" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-[#F8F8FA]">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
                   {capturedKind === 'video' ? 'Video Snap' : 'Photo Snap'} · {activePreset.name}
                 </p>
-                <p className="text-[11px] text-[#9A98A8] flex items-center gap-1 mt-0.5">
-                  <Eye className="w-3 h-3 text-[#FF7EB6]" />
+                <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1 mt-0.5">
+                  <Eye className="w-3 h-3 text-[var(--accent-soft)]" />
                   <span>
                     {viewMode === 'once'
                       ? 'Disappears after recipient views it'
@@ -1228,20 +1228,20 @@ export function OrbitItView({
                   </span>
                 </p>
                 {caption.trim() && (
-                  <p className="text-xs text-[#F8F8FA] truncate mt-0.5">&ldquo;{caption.trim()}&rdquo;</p>
+                  <p className="text-xs text-[var(--text-primary)] truncate mt-0.5">&ldquo;{caption.trim()}&rdquo;</p>
                 )}
               </div>
             </div>
 
             {/* Search Input */}
             <div className="relative">
-              <Search className="w-4 h-4 text-[#9A98A8] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={recipientQuery}
                 onChange={(e) => setRecipientQuery(e.target.value)}
                 placeholder="Search ORBIT friends or registered users..."
-                className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#13131A] text-sm text-[#F8F8FA] placeholder:text-[#7E7C8E] focus:bg-[#1B1B26] focus:border-[#F43F8E]/60 focus:outline-none"
+                className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-border)] focus:outline-none"
               />
             </div>
           </div>
@@ -1251,8 +1251,8 @@ export function OrbitItView({
             {eligibleRecipients.length === 0 ? (
               <div className="py-10 text-center space-y-2">
                 <Users className="w-8 h-8 text-[#FF7EB6]/50 mx-auto" />
-                <p className="text-sm font-medium text-[#F8F8FA]">No matching ORBIT users found</p>
-                <p className="text-xs text-[#9A98A8]">
+                <p className="text-sm font-medium text-[var(--text-primary)]">No matching ORBIT users found</p>
+                <p className="text-xs text-[var(--text-secondary)]">
                   {recipientQuery
                     ? 'Try another name or @username.'
                     : 'Follow people in Discover so your friends appear right here.'}
@@ -1262,7 +1262,7 @@ export function OrbitItView({
               <>
                 {friendRecipients.length > 0 && (
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A98A8]">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                       Friends &amp; Recent Chats ({friendRecipients.length})
                     </p>
                     <div className="space-y-2">{friendRecipients.map(renderRecipientRow)}</div>
@@ -1271,7 +1271,7 @@ export function OrbitItView({
 
                 {otherRecipients.length > 0 && (
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A98A8]">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                       People on ORBIT ({otherRecipients.length})
                     </p>
                     <div className="space-y-2">{otherRecipients.map(renderRecipientRow)}</div>
@@ -1282,7 +1282,7 @@ export function OrbitItView({
           </div>
 
           {/* Footer Send CTA */}
-          <div className="p-4 border-t border-white/[0.08] bg-[#13131A] space-y-2.5">
+          <div className="p-4 border-t border-[var(--border-color)] bg-[var(--bg-card)] space-y-2.5">
             {sendError && (
               <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
                 {sendError}
@@ -1291,14 +1291,14 @@ export function OrbitItView({
 
             {sending && (
               <div className="space-y-1">
-                <div className="flex items-center justify-between text-xs text-[#FF7EB6] font-medium">
+                <div className="flex items-center justify-between text-xs text-[var(--accent-soft)] font-medium">
                   <span>Sending snap privately...</span>
                   <span className="tabular-nums">{uploadProgress}%</span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-[var(--subtle-overlay-strong)] overflow-hidden">
                   <div
                     style={{ width: `${uploadProgress}%` }}
-                    className="h-full bg-[#F43F8E] transition-all duration-150"
+                    className="h-full bg-[var(--accent-primary)] transition-all duration-150"
                   />
                 </div>
               </div>
@@ -1334,16 +1334,16 @@ export function OrbitItView({
 
       {/* STAGE 4: DELIVERY CONFIRMATION */}
       {stage === 'sent' && deliverySummary && (
-        <div className="orbit-sheet-up bg-[#13131A] border border-white/[0.08] rounded-2xl p-6 max-w-xl mx-auto text-center space-y-5">
-          <div className="w-16 h-16 rounded-full bg-[#F43F8E]/15 border border-[#F43F8E]/30 mx-auto flex items-center justify-center">
-            <CheckCheck className="w-8 h-8 text-[#FF7EB6]" />
+        <div className="orbit-sheet-up bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-6 max-w-xl mx-auto text-center space-y-5">
+          <div className="w-16 h-16 rounded-full bg-[var(--accent-tint)] border border-[var(--accent-border)] mx-auto flex items-center justify-center">
+            <CheckCheck className="w-8 h-8 text-[var(--accent-soft)]" />
           </div>
 
           <div className="space-y-1">
-            <h2 className="font-display text-xl font-bold text-[#F8F8FA]">
+            <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
               Snap Sent Privately!
             </h2>
-            <p className="text-sm text-[#9A98A8]">
+            <p className="text-sm text-[var(--text-secondary)]">
               Delivered individually to {deliverySummary.delivered.length}{' '}
               {deliverySummary.delivered.length === 1 ? 'conversation' : 'separate DM conversations'}.
             </p>
@@ -1353,19 +1353,19 @@ export function OrbitItView({
             {deliverySummary.delivered.map(({ user, conversation }) => (
               <div
                 key={user.uid}
-                className="p-2.5 rounded-xl border border-white/[0.08] bg-[#181822] flex items-center justify-between gap-2"
+                className="p-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--hover-background)] flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <OrbitAvatar src={user.avatarUrl} name={user.displayName} size="sm" orbitRing={false} />
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#F8F8FA] truncate">{user.displayName}</p>
-                    <p className="text-[11px] text-[#9A98A8] truncate">Delivered · @{user.username}</p>
+                    <p className="text-xs font-semibold text-[var(--text-primary)] truncate">{user.displayName}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">Delivered · @{user.username}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenConversation(conversation)}
-                  className="min-h-[36px] px-3 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 hover:bg-[#F43F8E] text-xs font-semibold text-[#FF7EB6] hover:text-white shrink-0 transition-colors"
+                  className="min-h-[36px] px-3 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-border)] hover:bg-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-soft)] hover:text-[var(--button-primary-text)] shrink-0 transition-colors"
                 >
                   Open Chat
                 </button>
@@ -1403,7 +1403,7 @@ export function OrbitItView({
                   onBackHome();
                 }
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-white/[0.08] bg-[#181822] hover:bg-white/[0.06] text-sm font-medium text-[#F8F8FA] transition-colors"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--hover-background)] hover:bg-[var(--subtle-overlay-strong)] text-sm font-medium text-[var(--text-primary)] transition-colors"
             >
               Go to Messages
             </button>

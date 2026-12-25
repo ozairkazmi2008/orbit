@@ -17,6 +17,7 @@ import {
   Compass,
   Eye,
   EyeOff,
+  Gift,
   Loader2,
   MailCheck,
   RefreshCw,
@@ -25,6 +26,14 @@ import {
 import { trackEvent, trackPageView } from '../lib/analytics';
 import { auth, googleProvider } from '../lib/firebase';
 import { checkUsernameAvailable, claimUsernameAndCreateProfile } from '../lib/orbitApi';
+import { captureReferralCodeFromUrl, lookupReferralCode } from '../lib/referralApi';
+import {
+  getStoredReferralCode,
+  isValidReferralCodeFormat,
+  normalizeReferralCode,
+  saveReferralCodeIfUnset,
+} from '../lib/referralConfig';
+import type { ReferralCodeDoc } from '../types/orbit';
 import {
   evaluatePasswordStrength,
   formatReadableError,
@@ -63,8 +72,25 @@ export function AuthScreen({
   const [infoMessage, setInfoMessage] = React.useState('');
   const [showProviderSetupTip, setShowProviderSetupTip] = React.useState(false);
   const [heroImgFailed, setHeroImgFailed] = React.useState(false);
+  const [referralCode, setReferralCode] = React.useState('');
+  const [referralLockedFromLink, setReferralLockedFromLink] = React.useState(false);
+  const [inviterPreview, setInviterPreview] = React.useState<ReferralCodeDoc | null>(null);
 
   const passwordStrength = evaluatePasswordStrength(password);
+
+  // Capture referral code on mount (URL takes priority over empty storage, never overwrites existing attribution)
+  React.useEffect(() => {
+    const captured = captureReferralCodeFromUrl();
+    const stored = captured || getStoredReferralCode();
+    if (stored && isValidReferralCodeFormat(stored)) {
+      setReferralCode(stored);
+      setReferralLockedFromLink(true);
+      setMode('register');
+      void lookupReferralCode(stored).then((doc) => {
+        if (doc) setInviterPreview(doc);
+      });
+    }
+  }, []);
 
   // Debounced live username availability check
   React.useEffect(() => {
@@ -254,9 +280,19 @@ export function AuthScreen({
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       trackEvent('sign_up', { method: 'password' });
 
+      const normalizedRefCode = normalizeReferralCode(referralCode);
+      const effectiveRefCode = isValidReferralCodeFormat(normalizedRefCode)
+        ? saveReferralCodeIfUnset(normalizedRefCode)
+        : '';
+
       localStorage.setItem(
         `orbit_pending_reg_${cred.user.uid}`,
-        JSON.stringify({ displayName: trimmedName, username: normalizedHandle, email: email.trim() })
+        JSON.stringify({
+          displayName: trimmedName,
+          username: normalizedHandle,
+          email: email.trim(),
+          ...(effectiveRefCode ? { referralCode: effectiveRefCode } : {}),
+        })
       );
 
       await updateAuthProfile(cred.user, { displayName: trimmedName }).catch(() => {});
@@ -356,33 +392,33 @@ export function AuthScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#09090D] text-[#F8F8FA] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col lg:flex-row">
       {/* Left Brand & Editorial Showcase */}
-      <div className="lg:w-1/2 relative overflow-hidden bg-[#0E0E14] border-b lg:border-b-0 lg:border-r border-white/[0.08] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
+      <div className="lg:w-1/2 relative overflow-hidden bg-[var(--bg-sidebar)] border-b lg:border-b-0 lg:border-r border-[var(--border-color)] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#F43F8E]/15 blur-3xl"
+          className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[var(--accent-tint)] blur-3xl"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -right-16 w-80 h-80 rounded-full bg-[#EC2678]/10 blur-3xl"
+          className="pointer-events-none absolute -bottom-24 -right-16 w-80 h-80 rounded-full bg-[var(--accent-tint)] blur-3xl"
         />
         <div className="relative z-10">
           <div className="flex items-center justify-between gap-4">
             <OrbitWordmark size="lg" showSwoosh />
-            <span className="text-xs font-medium text-[#9A98A8]">{ORBIT_DOMAIN}</span>
+            <span className="text-xs font-medium text-[var(--text-secondary)]">{ORBIT_DOMAIN}</span>
           </div>
-          <p className="mt-8 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#F8F8FA] leading-[1.15] text-balance max-w-lg">
+          <p className="mt-8 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[var(--text-primary)] leading-[1.15] text-balance max-w-lg">
             Connect. Chat. Belong.
           </p>
-          <p className="mt-4 text-base text-[#9A98A8] max-w-md leading-relaxed">
+          <p className="mt-4 text-base text-[var(--text-secondary)] max-w-md leading-relaxed">
             Your world, your people, your social universe. Start conversations, discover communities, go live, and play together without noise.
           </p>
         </div>
 
         <div className="relative z-10 my-8 lg:my-10">
           {!heroImgFailed ? (
-            <div className="rounded-3xl overflow-hidden border border-white/[0.1] bg-[#16161F] shadow-[0_20px_50px_-16px_rgba(244,63,142,0.28)]">
+            <div className="rounded-3xl overflow-hidden border border-[var(--border-strong)] bg-[var(--input-background)] shadow-[0_20px_50px_-16px_rgba(244,63,142,0.28)]">
               <img
                 src="/src/assets/images/orbit_welcome_hero_1796900557382.jpg"
                 alt="ORBIT social universe illustration"
@@ -392,28 +428,28 @@ export function AuthScreen({
               />
             </div>
           ) : (
-            <div className="h-56 rounded-3xl border border-white/[0.08] bg-[#13131A] flex items-center justify-center">
+            <div className="h-56 rounded-3xl border border-[var(--border-color)] bg-[var(--bg-card)] flex items-center justify-center">
               <OrbitLogoMark size={64} />
             </div>
           )}
         </div>
 
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-white/[0.08]">
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-[var(--border-color)]">
           <div>
-            <p className="font-display text-sm font-semibold text-[#F8F8FA]">Conversation First</p>
-            <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+            <p className="font-display text-sm font-semibold text-[var(--text-primary)]">Conversation First</p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
               Instant direct messages, group rooms, voice notes, and expressive chats.
             </p>
           </div>
           <div>
-            <p className="font-display text-sm font-semibold text-[#F8F8FA]">Live &amp; Communities</p>
-            <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+            <p className="font-display text-sm font-semibold text-[var(--text-primary)]">Live &amp; Communities</p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
               Join topic-based spaces or host real-time audio and video hangouts.
             </p>
           </div>
           <div>
-            <p className="font-display text-sm font-semibold text-[#F8F8FA]">Real Connections</p>
-            <p className="mt-1 text-xs text-[#9A98A8] leading-relaxed">
+            <p className="font-display text-sm font-semibold text-[var(--text-primary)]">Real Connections</p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
               Every profile, post, message, and room belongs to a real person.
             </p>
           </div>
@@ -421,16 +457,16 @@ export function AuthScreen({
       </div>
 
       {/* Right Authentication Column */}
-      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12 bg-[#09090D]">
+      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12 bg-[var(--bg-primary)]">
         <div className="w-full max-w-md">
           {unverifiedUser ? (
-            <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-6 sm:p-8 shadow-2xl">
-              <div className="w-12 h-12 rounded-full bg-[#F43F8E]/15 text-[#FF7EB6] flex items-center justify-center mb-5">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-6 sm:p-8 shadow-2xl">
+              <div className="w-12 h-12 rounded-full bg-[var(--accent-tint)] text-[var(--accent-soft)] flex items-center justify-center mb-5">
                 <MailCheck className="w-6 h-6" />
               </div>
-              <h1 className="font-display text-2xl font-bold text-[#F8F8FA]">Verify your email</h1>
-              <p className="mt-2 text-sm text-[#9A98A8] leading-relaxed">
-                We sent a verification link to <span className="font-medium text-[#F8F8FA]">{unverifiedUser.email}</span>. Verify your address to activate your ORBIT account and finish setting up your profile.
+              <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">Verify your email</h1>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed">
+                We sent a verification link to <span className="font-medium text-[var(--text-primary)]">{unverifiedUser.email}</span>. Verify your address to activate your ORBIT account and finish setting up your profile.
               </p>
 
               {error && (
@@ -439,7 +475,7 @@ export function AuthScreen({
                 </div>
               )}
               {infoMessage && (
-                <div className="mt-4 p-3 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 text-xs text-[#FF7EB6]">
+                <div className="mt-4 p-3 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-border)] text-xs text-[var(--accent-soft)]">
                   {infoMessage}
                 </div>
               )}
@@ -458,23 +494,23 @@ export function AuthScreen({
                   type="button"
                   disabled={loading}
                   onClick={handleResendVerification}
-                  className="w-full py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#F8F8FA] text-sm font-medium transition-colors"
+                  className="w-full py-2.5 px-4 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-[var(--text-primary)] text-sm font-medium transition-colors"
                 >
                   Resend verification email
                 </button>
                 <button
                   type="button"
                   onClick={() => void signOut(auth)}
-                  className="w-full py-2 text-xs text-[#9A98A8] hover:text-white transition-colors"
+                  className="w-full py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                 >
                   Use a different account
                 </button>
               </div>
             </div>
           ) : (
-            <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-6 sm:p-8 shadow-2xl">
               {/* Mode switcher */}
-              <div className="flex items-center gap-1 p-1 bg-[#16161F] border border-white/[0.08] rounded-xl mb-7">
+              <div className="flex items-center gap-1 p-1 bg-[var(--input-background)] border border-[var(--border-color)] rounded-xl mb-7">
                 <button
                   type="button"
                   onClick={() => {
@@ -484,8 +520,8 @@ export function AuthScreen({
                   }}
                   className={`flex-1 py-2 px-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                     mode === 'signin'
-                      ? 'bg-[#222230] text-[#F8F8FA] shadow-2xs'
-                      : 'text-[#9A98A8] hover:text-white'
+                      ? 'bg-[var(--active-surface)] text-[var(--text-primary)] shadow-2xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Sign in
@@ -499,22 +535,22 @@ export function AuthScreen({
                   }}
                   className={`flex-1 py-2 px-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                     mode === 'register'
-                      ? 'bg-[#222230] text-[#F8F8FA] shadow-2xs'
-                      : 'text-[#9A98A8] hover:text-white'
+                      ? 'bg-[var(--active-surface)] text-[var(--text-primary)] shadow-2xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Create account
                 </button>
               </div>
 
-              <h1 className="font-display text-2xl font-bold text-[#F8F8FA]">
+              <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">
                 {mode === 'signin'
                   ? 'Welcome back to ORBIT'
                   : mode === 'register'
                     ? 'Join ORBIT'
                     : 'Reset your password'}
               </h1>
-              <p className="mt-1.5 text-sm text-[#9A98A8]">
+              <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
                 {mode === 'signin'
                   ? 'Sign in to reach your messages, live rooms, and communities.'
                   : mode === 'register'
@@ -529,30 +565,30 @@ export function AuthScreen({
               )}
 
               {showProviderSetupTip && (
-                <div className="mt-3 p-4 rounded-xl bg-[#F43F8E]/10 border border-[#F43F8E]/30 text-xs text-[#F8F8FA] leading-relaxed space-y-2">
-                  <p className="font-semibold text-[#FF7EB6]">How to enable Email/Password in Firebase Console</p>
-                  <ol className="list-decimal list-inside space-y-1 text-[#9A98A8]">
+                <div className="mt-3 p-4 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-border)] text-xs text-[var(--text-primary)] leading-relaxed space-y-2">
+                  <p className="font-semibold text-[var(--accent-soft)]">How to enable Email/Password in Firebase Console</p>
+                  <ol className="list-decimal list-inside space-y-1 text-[var(--text-secondary)]">
                     <li>
                       Open{' '}
                       <a
                         href="https://console.firebase.google.com/project/primal-vehicle-2g33w/authentication/providers"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-medium text-[#FF7EB6] underline"
+                        className="font-medium text-[var(--accent-soft)] underline"
                       >
                         Firebase Authentication → Sign-in method
                       </a>{' '}
-                      for project <span className="font-medium text-[#F8F8FA]">primal-vehicle-2g33w</span>.
+                      for project <span className="font-medium text-[var(--text-primary)]">primal-vehicle-2g33w</span>.
                     </li>
-                    <li>Click <span className="font-medium text-[#F8F8FA]">Add new provider</span> → <span className="font-medium text-[#F8F8FA]">Email/Password</span>.</li>
-                    <li>Toggle <span className="font-medium text-[#F8F8FA]">Enable</span> on and click <span className="font-medium text-[#F8F8FA]">Save</span>.</li>
+                    <li>Click <span className="font-medium text-[var(--text-primary)]">Add new provider</span> → <span className="font-medium text-[var(--text-primary)]">Email/Password</span>.</li>
+                    <li>Toggle <span className="font-medium text-[var(--text-primary)]">Enable</span> on and click <span className="font-medium text-[var(--text-primary)]">Save</span>.</li>
                   </ol>
-                  <p className="text-[#9A98A8]">
+                  <p className="text-[var(--text-secondary)]">
                     Or{' '}
                     <button
                       type="button"
                       onClick={handleGoogleSignIn}
-                      className="font-semibold text-[#FF7EB6] underline"
+                      className="font-semibold text-[var(--accent-soft)] underline"
                     >
                       sign in with Google right now
                     </button>{' '}
@@ -562,21 +598,39 @@ export function AuthScreen({
               )}
 
               {infoMessage && (
-                <div className="mt-4 p-3.5 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/30 text-xs text-[#FF7EB6] leading-relaxed">
+                <div className="mt-4 p-3.5 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-border)] text-xs text-[var(--accent-soft)] leading-relaxed">
                   {infoMessage}
                 </div>
               )}
 
               {guestNotice && !error && !infoMessage && (
-                <div className="mt-4 p-3.5 rounded-xl bg-[#16161F] border border-white/[0.08] text-xs text-[#C6C4D2] leading-relaxed">
+                <div className="mt-4 p-3.5 rounded-xl bg-[var(--input-background)] border border-[var(--border-color)] text-xs text-[var(--text-body)] leading-relaxed">
                   {guestNotice}
+                </div>
+              )}
+
+              {referralCode && (mode === 'register' || mode === 'signin') && (
+                <div className="mt-4 p-3.5 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-border)] flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--accent-primary)]/20 flex items-center justify-center shrink-0">
+                    <Gift className="w-4 h-4 text-[var(--accent-soft)]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                      {inviterPreview
+                        ? `Invited by ${inviterPreview.displayName} (@${inviterPreview.username})`
+                        : 'Friend invite applied'}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Code <span className="font-mono font-semibold text-[var(--accent-soft)]">{referralCode}</span> will be linked when you verify your account.
+                    </p>
+                  </div>
                 </div>
               )}
 
               {mode === 'signin' && (
                 <form onSubmit={handleSignIn} className="mt-6 space-y-4">
                   <div>
-                    <label htmlFor="signin-email" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="signin-email" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Email address
                     </label>
                     <input
@@ -587,12 +641,12 @@ export function AuthScreen({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label htmlFor="signin-password" className="block text-xs font-medium text-[#C6C4D2]">
+                      <label htmlFor="signin-password" className="block text-xs font-medium text-[var(--text-body)]">
                         Password
                       </label>
                       <button
@@ -602,7 +656,7 @@ export function AuthScreen({
                           setError('');
                           setInfoMessage('');
                         }}
-                        className="text-xs font-medium text-[#FF7EB6] hover:underline"
+                        className="text-xs font-medium text-[var(--accent-soft)] hover:underline"
                       >
                         Forgot password?
                       </button>
@@ -616,13 +670,13 @@ export function AuthScreen({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Enter your password"
-                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A98A8] hover:text-white"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -643,7 +697,7 @@ export function AuthScreen({
               {mode === 'register' && (
                 <form onSubmit={handleRegister} className="mt-6 space-y-4">
                   <div>
-                    <label htmlFor="reg-name" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="reg-name" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Full name
                     </label>
                     <input
@@ -654,16 +708,16 @@ export function AuthScreen({
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Your full name"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="reg-username" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="reg-username" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Unique username
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#7D7B8E]">@</span>
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[var(--text-muted)]">@</span>
                       <input
                         id="reg-username"
                         type="text"
@@ -672,11 +726,11 @@ export function AuthScreen({
                         value={username}
                         onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                         placeholder="your_handle"
-                        className="w-full pl-8 pr-9 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                        className="w-full pl-8 pr-9 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                       />
                       <div className="absolute right-3 top-1/2 -translate-y-1/2">
                         {usernameStatus === 'checking' && (
-                          <Loader2 className="w-4 h-4 text-[#9A98A8] animate-spin" />
+                          <Loader2 className="w-4 h-4 text-[var(--text-secondary)] animate-spin" />
                         )}
                         {usernameStatus === 'available' && (
                           <Check className="w-4 h-4 text-emerald-400" aria-label="Username available" />
@@ -686,7 +740,7 @@ export function AuthScreen({
                         )}
                       </div>
                     </div>
-                    <p className="mt-1 text-[11px] text-[#9A98A8]">
+                    <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                       {usernameStatus === 'taken'
                         ? 'This username is already taken.'
                         : usernameStatus === 'invalid'
@@ -698,7 +752,7 @@ export function AuthScreen({
                   </div>
 
                   <div>
-                    <label htmlFor="reg-email" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="reg-email" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Email address
                     </label>
                     <input
@@ -709,12 +763,12 @@ export function AuthScreen({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="reg-password" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="reg-password" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Password
                     </label>
                     <div className="relative">
@@ -726,13 +780,13 @@ export function AuthScreen({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Create a strong password"
-                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A98A8] hover:text-white"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -748,22 +802,22 @@ export function AuthScreen({
                                   ? passwordStrength.score >= 4
                                     ? 'bg-emerald-500'
                                     : passwordStrength.score >= 3
-                                      ? 'bg-[#F43F8E]'
+                                      ? 'bg-[var(--accent-primary)]'
                                       : 'bg-amber-500'
-                                  : 'bg-[#222230]'
+                                  : 'bg-[var(--active-surface)]'
                               }`}
                             />
                           ))}
                         </div>
-                        <p className="mt-1 text-[11px] text-[#9A98A8]">
-                          Strength: <span className="font-medium text-[#F8F8FA]">{passwordStrength.label}</span> — 8+ chars, uppercase, lowercase, number
+                        <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                          Strength: <span className="font-medium text-[var(--text-primary)]">{passwordStrength.label}</span> — 8+ chars, uppercase, lowercase, number
                         </p>
                       </div>
                     )}
                   </div>
 
                   <div>
-                    <label htmlFor="reg-confirm" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="reg-confirm" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Confirm password
                     </label>
                     <input
@@ -774,7 +828,25 @@ export function AuthScreen({
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter your password"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="reg-referral" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
+                      Invite code <span className="text-[var(--text-muted)] font-normal">(optional)</span>
+                    </label>
+                    <input
+                      id="reg-referral"
+                      type="text"
+                      value={referralCode}
+                      readOnly={referralLockedFromLink}
+                      onChange={(e) => setReferralCode(normalizeReferralCode(e.target.value))}
+                      placeholder="e.g. ORB7K4M2"
+                      maxLength={16}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm font-mono uppercase tracking-wider text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:normal-case placeholder:tracking-normal focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none ${
+                        referralLockedFromLink ? 'opacity-80 cursor-not-allowed' : ''
+                      }`}
                     />
                   </div>
 
@@ -793,7 +865,7 @@ export function AuthScreen({
               {mode === 'reset' && (
                 <form onSubmit={handlePasswordReset} className="mt-6 space-y-4">
                   <div>
-                    <label htmlFor="reset-email" className="block text-xs font-medium text-[#C6C4D2] mb-1.5">
+                    <label htmlFor="reset-email" className="block text-xs font-medium text-[var(--text-body)] mb-1.5">
                       Account email address
                     </label>
                     <input
@@ -803,7 +875,7 @@ export function AuthScreen({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#16161F] text-sm text-[#F8F8FA] placeholder:text-[#7D7B8E] focus:bg-[#1A1A24] focus:border-[#F43F8E] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-card-elevated)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                   </div>
                   <button
@@ -820,7 +892,7 @@ export function AuthScreen({
                       setError('');
                       setInfoMessage('');
                     }}
-                    className="w-full py-2 text-xs font-medium text-[#9A98A8] hover:text-white"
+                    className="w-full py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     Back to Sign in
                   </button>
@@ -831,10 +903,10 @@ export function AuthScreen({
                 <>
                   <div className="relative my-6">
                     <div className="absolute inset-0 flex items-center">
-                      <div className="w-full border-t border-white/[0.08]" />
+                      <div className="w-full border-t border-[var(--border-color)]" />
                     </div>
                     <div className="relative flex justify-center text-xs">
-                      <span className="px-3 bg-[#13131A] text-[#9A98A8]">or continue with</span>
+                      <span className="px-3 bg-[var(--bg-card)] text-[var(--text-secondary)]">or continue with</span>
                     </div>
                   </div>
 
@@ -842,7 +914,7 @@ export function AuthScreen({
                     type="button"
                     disabled={loading}
                     onClick={handleGoogleSignIn}
-                    className="w-full py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#F8F8FA] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+                    className="w-full py-2.5 px-4 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-[var(--text-primary)] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                       <path
@@ -868,9 +940,9 @@ export function AuthScreen({
                     type="button"
                     disabled={loading}
                     onClick={handleGuestSignIn}
-                    className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-white/[0.08] bg-[#16161F] hover:bg-[#1E1E2A] text-[#F8F8FA] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+                    className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] hover:bg-[var(--hover-background)] text-[var(--text-primary)] text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
                   >
-                    <Compass className="w-4 h-4 text-[#FF7EB6]" />
+                    <Compass className="w-4 h-4 text-[var(--accent-soft)]" />
                     Continue as Guest
                   </button>
                 </>

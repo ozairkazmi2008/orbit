@@ -103,18 +103,18 @@ export function MyOrbitView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 sm:p-6">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
           <div>
-            <h1 className="font-display text-xl font-bold text-[#F8F8FA]">
+            <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">
               {centerUser.uid === currentUser.uid ? 'My Orbit' : `${centerUser.displayName}'s Orbit`}
             </h1>
-            <p className="text-xs text-[#9A98A8] mt-0.5">
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
               Real connections, Communities, and interests revolving around @{centerUser.username}
             </p>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-[#16161F] border border-white/[0.08] rounded-xl overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 bg-[var(--input-background)] border border-[var(--border-color)] rounded-xl overflow-x-auto">
             {(['all', 'people', 'circles', 'interests'] as const).map((tab) => (
               <button
                 key={tab}
@@ -122,8 +122,8 @@ export function MyOrbitView({
                 onClick={() => setActiveFilter(tab)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors whitespace-nowrap ${
                   activeFilter === tab
-                    ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
-                    : 'text-[#9A98A8] hover:text-white'
+                    ? 'bg-[var(--accent-tint-strong)] text-[var(--accent-soft)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {tab}
@@ -133,7 +133,7 @@ export function MyOrbitView({
         </div>
 
         {loading ? (
-          <div className="py-16 text-center text-sm text-[#9A98A8]">Mapping your Orbit...</div>
+          <div className="py-16 text-center text-sm text-[var(--text-secondary)]">Mapping your Orbit...</div>
         ) : totalConnections === 0 ? (
           <EmptyState
             title="Your universe is waiting."
@@ -153,15 +153,15 @@ export function MyOrbitView({
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
             {/* Interactive Orbital Map */}
-            <div className="xl:col-span-7 relative w-full aspect-square max-w-[480px] mx-auto bg-[#0C0C12] rounded-2xl border border-white/[0.08] overflow-hidden flex items-center justify-center">
+            <div className="xl:col-span-7 relative w-full aspect-square max-w-[480px] mx-auto bg-[#0C0C12] rounded-2xl border border-[var(--border-color)] overflow-hidden flex items-center justify-center">
               {/* Concentric Orbit Rings */}
               <svg
                 viewBox="0 0 400 400"
                 className="absolute inset-0 w-full h-full pointer-events-none"
                 aria-hidden="true"
               >
-                <circle cx="200" cy="200" r="76" stroke="#F43F8E" strokeOpacity="0.32" strokeWidth="1" fill="none" />
-                <circle cx="200" cy="200" r="128" stroke="#F43F8E" strokeOpacity="0.2" strokeWidth="1" strokeDasharray="4 4" fill="none" />
+                <circle cx="200" cy="200" r="76" stroke="var(--accent-primary)" strokeOpacity="0.32" strokeWidth="1" fill="none" />
+                <circle cx="200" cy="200" r="128" stroke="var(--accent-primary)" strokeOpacity="0.2" strokeWidth="1" strokeDasharray="4 4" fill="none" />
                 <circle cx="200" cy="200" r="174" stroke="#ffffff" strokeOpacity="0.1" strokeWidth="1.2" fill="none" />
               </svg>
 
@@ -172,7 +172,7 @@ export function MyOrbitView({
                 className="relative z-20 flex flex-col items-center group"
               >
                 <OrbitAvatar src={centerUser.avatarUrl} name={centerUser.displayName} size="lg" />
-                <span className="mt-1.5 px-2.5 py-0.5 rounded-lg bg-[#16161F] border border-white/[0.1] text-xs font-semibold text-[#F8F8FA] group-hover:text-[#FF7EB6]">
+                <span className="mt-1.5 px-2.5 py-0.5 rounded-lg bg-[var(--input-background)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-soft)]">
                   @{centerUser.username}
                 </span>
               </button>
@@ -193,7 +193,7 @@ export function MyOrbitView({
                     className="absolute -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center group"
                   >
                     <OrbitAvatar src={node.user.avatarUrl} name={node.user.displayName} size="sm" />
-                    <span className="mt-1 px-1.5 py-0.5 rounded-md bg-[#16161F]/95 border border-white/[0.1] text-[10px] font-medium text-[#F8F8FA] group-hover:text-[#FF7EB6] max-w-[80px] truncate">
+                    <span className="mt-1 px-1.5 py-0.5 rounded-md bg-[var(--input-background)]/95 border border-[var(--border-strong)] text-[10px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-soft)] max-w-[80px] truncate">
                       {node.user.displayName.split(' ')[0]}
                     </span>
                   </button>
@@ -212,7 +212,7 @@ export function MyOrbitView({
                     type="button"
                     onClick={() => onOpenCommunity(circle.id)}
                     style={{ left: `${left}%`, top: `${top}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10 px-2.5 py-1 rounded-xl bg-[#F43F8E]/15 border border-[#F43F8E]/35 text-[11px] font-medium text-[#FF7EB6] hover:bg-[#F43F8E] hover:text-white transition-colors max-w-[116px] truncate"
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10 px-2.5 py-1 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-border)] text-[11px] font-medium text-[var(--accent-soft)] hover:bg-[var(--accent-primary)] hover:text-[var(--button-primary-text)] transition-colors max-w-[116px] truncate"
                   >
                     {circle.name}
                   </button>
@@ -231,7 +231,7 @@ export function MyOrbitView({
                     type="button"
                     onClick={() => onExploreTopic(topic)}
                     style={{ left: `${left}%`, top: `${top}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10 px-2 py-0.5 rounded-lg bg-[#16161F] border border-white/[0.1] text-[10px] font-medium text-[#C6C4D2] hover:text-[#FF7EB6] hover:border-[#F43F8E] transition-colors max-w-[100px] truncate"
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10 px-2 py-0.5 rounded-lg bg-[var(--input-background)] border border-[var(--border-strong)] text-[10px] font-medium text-[var(--text-body)] hover:text-[var(--accent-soft)] hover:border-[var(--accent-primary)] transition-colors max-w-[100px] truncate"
                   >
                     {topic}
                   </button>
@@ -242,45 +242,45 @@ export function MyOrbitView({
             {/* Right Structured Breakdown */}
             <div className="xl:col-span-5 space-y-5">
               <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="p-3 rounded-xl bg-[#16161F] border border-white/[0.08]">
-                  <p className="font-display text-lg font-bold text-[#F8F8FA] tabular-nums">
+                <div className="p-3 rounded-xl bg-[var(--input-background)] border border-[var(--border-color)]">
+                  <p className="font-display text-lg font-bold text-[var(--text-primary)] tabular-nums">
                     {followers.length}
                   </p>
-                  <p className="text-xs text-[#9A98A8]">Followers</p>
+                  <p className="text-xs text-[var(--text-secondary)]">Followers</p>
                 </div>
-                <div className="p-3 rounded-xl bg-[#16161F] border border-white/[0.08]">
-                  <p className="font-display text-lg font-bold text-[#F8F8FA] tabular-nums">
+                <div className="p-3 rounded-xl bg-[var(--input-background)] border border-[var(--border-color)]">
+                  <p className="font-display text-lg font-bold text-[var(--text-primary)] tabular-nums">
                     {following.length}
                   </p>
-                  <p className="text-xs text-[#9A98A8]">Following</p>
+                  <p className="text-xs text-[var(--text-secondary)]">Following</p>
                 </div>
-                <div className="p-3 rounded-xl bg-[#16161F] border border-white/[0.08]">
-                  <p className="font-display text-lg font-bold text-[#F8F8FA] tabular-nums">
+                <div className="p-3 rounded-xl bg-[var(--input-background)] border border-[var(--border-color)]">
+                  <p className="font-display text-lg font-bold text-[var(--text-primary)] tabular-nums">
                     {joinedCircles.length}
                   </p>
-                  <p className="text-xs text-[#9A98A8]">Communities</p>
+                  <p className="text-xs text-[var(--text-secondary)]">Communities</p>
                 </div>
               </div>
 
               {peopleNodes.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-semibold text-[#F8F8FA] mb-2">People in this Orbit</h3>
+                  <h3 className="text-xs font-semibold text-[var(--text-primary)] mb-2">People in this Orbit</h3>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                     {peopleNodes.map(({ user, relation }) => (
                       <button
                         key={user.uid}
                         type="button"
                         onClick={() => onOpenProfile(user.uid)}
-                        className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#1B1B26] transition-colors text-left"
+                        className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[var(--bg-card-elevated)] transition-colors text-left"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <OrbitAvatar src={user.avatarUrl} name={user.displayName} size="xs" orbitRing={false} />
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#F8F8FA] truncate">{user.displayName}</p>
-                            <p className="text-[11px] text-[#9A98A8] truncate">@{user.username}</p>
+                            <p className="text-xs font-semibold text-[var(--text-primary)] truncate">{user.displayName}</p>
+                            <p className="text-[11px] text-[var(--text-secondary)] truncate">@{user.username}</p>
                           </div>
                         </div>
-                        <span className="text-[11px] text-[#FF7EB6] font-medium shrink-0">{relation}</span>
+                        <span className="text-[11px] text-[var(--accent-soft)] font-medium shrink-0">{relation}</span>
                       </button>
                     ))}
                   </div>
@@ -289,14 +289,14 @@ export function MyOrbitView({
 
               {joinedCircles.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-semibold text-[#F8F8FA] mb-2">Communities</h3>
+                  <h3 className="text-xs font-semibold text-[var(--text-primary)] mb-2">Communities</h3>
                   <div className="flex flex-wrap gap-2">
                     {joinedCircles.map((circle) => (
                       <button
                         key={circle.id}
                         type="button"
                         onClick={() => onOpenCommunity(circle.id)}
-                        className="px-3 py-1.5 rounded-xl bg-[#F43F8E]/15 text-xs font-medium text-[#FF7EB6] hover:bg-[#F43F8E] hover:text-white transition-colors inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-xl bg-[var(--accent-tint)] text-xs font-medium text-[var(--accent-soft)] hover:bg-[var(--accent-primary)] hover:text-[var(--button-primary-text)] transition-colors inline-flex items-center gap-1.5"
                       >
                         <Users className="w-3.5 h-3.5" />
                         {circle.name}
@@ -311,17 +311,17 @@ export function MyOrbitView({
       </div>
 
       {/* Orbit Pulse: Genuine Recent Activity */}
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-2xl p-5 sm:p-6">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5 sm:p-6">
         <div className="flex items-center gap-2 mb-4">
-          <Orbit className="w-4 h-4 text-[#FF7EB6]" />
-          <h2 className="font-display text-base font-bold text-[#F8F8FA]">Orbit Pulse</h2>
+          <Orbit className="w-4 h-4 text-[var(--accent-soft)]" />
+          <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Orbit Pulse</h2>
         </div>
         {pulsePosts.length === 0 ? (
-          <p className="text-sm text-[#9A98A8]">
+          <p className="text-sm text-[var(--text-secondary)]">
             No recent updates from your connections or Communities yet.
           </p>
         ) : (
-          <div className="divide-y divide-white/[0.08]">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {pulsePosts.map((post) => (
               <div key={post.id} className="py-3.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
@@ -329,28 +329,28 @@ export function MyOrbitView({
                     <OrbitAvatar src={post.authorAvatar} name={post.authorName} size="sm" orbitRing={false} />
                   </button>
                   <div className="min-w-0">
-                    <p className="text-xs text-[#F8F8FA]">
+                    <p className="text-xs text-[var(--text-primary)]">
                       <button
                         type="button"
                         onClick={() => onOpenProfile(post.authorId)}
-                        className="font-semibold hover:text-[#FF7EB6]"
+                        className="font-semibold hover:text-[var(--accent-soft)]"
                       >
                         {post.authorName}
                       </button>{' '}
-                      <span className="text-[#9A98A8]">
+                      <span className="text-[var(--text-secondary)]">
                         {post.communityName ? `shared in ${post.communityName}` : 'published a post'}
                       </span>
-                      <span className="text-[#9A98A8]">
+                      <span className="text-[var(--text-secondary)]">
                         {' · '}
                         {formatRelativeTime(post.createdAt ? post.createdAt.toDate() : null)}
                       </span>
                     </p>
                     {post.content && (
-                      <p className="mt-1 text-xs text-[#9A98A8] line-clamp-2">{post.content}</p>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-2">{post.content}</p>
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-3 text-xs text-[#9A98A8] shrink-0 tabular-nums">
+                <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] shrink-0 tabular-nums">
                   <span className="inline-flex items-center gap-1">
                     <Heart className="w-3.5 h-3.5" />
                     {post.likesCount}

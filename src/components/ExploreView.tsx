@@ -330,15 +330,15 @@ export function ExploreView({
   return (
     <div className="orbit-fade-up space-y-5">
       {/* Discover Header (Matching Reference Screen 2) */}
-      <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5 sm:p-6 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-5 sm:p-6 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
-            <Sparkles className="w-5 h-5 text-[#F43F8E] shrink-0 mt-1" />
+            <Sparkles className="w-5 h-5 text-[var(--accent-primary)] shrink-0 mt-1" />
             <div className="min-w-0">
-              <h1 className="font-display text-2xl font-extrabold tracking-tight text-white">
+              <h1 className="font-display text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
                 Discover
               </h1>
-              <p className="text-xs text-[#9A98A8] mt-0.5">
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 Find people who vibe with you
               </p>
             </div>
@@ -351,8 +351,8 @@ export function ExploreView({
               aria-label="Toggle search and filters"
               className={`w-10 h-10 rounded-2xl border flex items-center justify-center transition-colors ${
                 showFilters
-                  ? 'border-[#F43F8E] bg-[#F43F8E]/15 text-[#FF8FB8]'
-                  : 'border-white/[0.08] bg-[#1A1A24] text-[#9A98A8] hover:text-white'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--accent-soft)]'
+                  : 'border-[var(--border-color)] bg-[var(--bg-card-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <SlidersHorizontal className="w-4 h-4" />
@@ -377,7 +377,7 @@ export function ExploreView({
         </div>
 
         {/* Mode Tabs */}
-        <div className="mt-4 flex items-center gap-1.5 p-1 bg-[#0D0D13] border border-white/[0.07] rounded-2xl overflow-x-auto no-scrollbar">
+        <div className="mt-4 flex items-center gap-1.5 p-1 bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-2xl overflow-x-auto no-scrollbar">
           {(
             [
               { id: 'discover', label: 'Discover' },
@@ -393,7 +393,7 @@ export function ExploreView({
               className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 tab === item.id
                   ? 'orbit-gradient-btn text-white'
-                  : 'text-[#9A98A8] hover:text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {item.label}
@@ -402,18 +402,18 @@ export function ExploreView({
         </div>
 
         {showFilters && (
-          <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-3">
+          <div className="mt-4 pt-4 border-t border-[var(--border-color)] space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#FF6AA8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--accent-soft)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search people, @username, interests, or #topics..."
-                className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-white/[0.08] bg-[#0D0D13] text-sm text-white placeholder:text-[#9A98A8]/70 focus:border-[#F43F8E] focus:outline-none"
+                className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-sidebar)] text-sm text-white placeholder:text-[var(--text-secondary)]/70 focus:border-[var(--accent-primary)] focus:outline-none"
               />
               {searchingUsers && (
-                <Loader2 className="w-4 h-4 text-[#F43F8E] animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <Loader2 className="w-4 h-4 text-[var(--accent-primary)] animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
               )}
             </div>
 
@@ -427,7 +427,7 @@ export function ExploreView({
                     className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors shrink-0 ${
                       selectedInterest === interest
                         ? 'orbit-gradient-btn text-white'
-                        : 'bg-[#1A1A24] border border-white/[0.07] text-[#9A98A8] hover:text-white'
+                        : 'bg-[var(--bg-card-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {interest}
@@ -438,8 +438,8 @@ export function ExploreView({
 
             {trendingTags.length > 0 && (tab === 'trending' || tab === 'discussions') && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-[#9A98A8] inline-flex items-center gap-1">
-                  <Hash className="w-3.5 h-3.5 text-[#F43F8E]" />
+                <span className="text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
+                  <Hash className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   Topics:
                 </span>
                 {trendingTags.map(([tag, count]) => (
@@ -447,9 +447,9 @@ export function ExploreView({
                     key={tag}
                     type="button"
                     onClick={() => setSearchQuery(`#${tag}`)}
-                    className="px-2.5 py-1 rounded-full bg-[#1A1A24] hover:bg-[#F43F8E]/20 border border-white/[0.07] text-xs font-medium text-[#FF8FB8] transition-colors"
+                    className="px-2.5 py-1 rounded-full bg-[var(--bg-card-elevated)] hover:bg-[var(--accent-tint-strong)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--accent-soft)] transition-colors"
                   >
-                    #{tag} <span className="text-[#9A98A8] tabular-nums">· {count}</span>
+                    #{tag} <span className="text-[var(--text-secondary)] tabular-nums">· {count}</span>
                   </button>
                 ))}
               </div>
@@ -479,7 +479,7 @@ export function ExploreView({
             <button
               type="button"
               onClick={() => void handleManualRefresh()}
-              className="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-medium text-white hover:bg-white/15 shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-medium text-[var(--text-primary)] hover:bg-white/15 shrink-0"
             >
               Retry
             </button>
@@ -490,8 +490,8 @@ export function ExploreView({
       {/* TAB 1: DISCOVER PEOPLE DECK (Matching Screen 2!) */}
       {tab === 'discover' && (
         isPeopleBusy && matchingUsers.length === 0 ? (
-          <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl py-16 flex items-center justify-center gap-2.5 text-sm text-[#9A98A8]">
-            <Loader2 className="w-4 h-4 text-[#F43F8E] animate-spin" />
+          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl py-16 flex items-center justify-center gap-2.5 text-sm text-[var(--text-secondary)]">
+            <Loader2 className="w-4 h-4 text-[var(--accent-primary)] animate-spin" />
             <span>Loading real ORBIT members...</span>
           </div>
         ) : !featuredUser ? (
@@ -520,7 +520,7 @@ export function ExploreView({
                 <button
                   type="button"
                   onClick={() => void handleManualRefresh()}
-                  className="px-5 py-2.5 rounded-2xl border border-white/10 bg-[#1A1A24] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-white/10"
+                  className="px-5 py-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card-elevated)] text-[var(--text-primary)] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[var(--hover-background)]"
                 >
                   <RefreshCw className="w-4 h-4" />
                   Refresh Directory
@@ -531,7 +531,7 @@ export function ExploreView({
         ) : (
           <div className="max-w-md mx-auto space-y-5">
             {/* Large Featured Discovery Card */}
-            <div className="relative rounded-[28px] overflow-hidden bg-[#161621] border border-white/[0.09] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)] min-h-[420px] sm:min-h-[460px] flex flex-col justify-between">
+            <div className="relative rounded-[28px] overflow-hidden bg-[#161621] border border-[var(--border-color)] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)] min-h-[420px] sm:min-h-[460px] flex flex-col justify-between">
               {/* Real Profile Photo or Clean Initial Backdrop */}
               {featuredUser.avatarUrl ? (
                 <img
@@ -542,8 +542,8 @@ export function ExploreView({
                 />
               ) : (
                 <div className="absolute inset-0 bg-gradient-to-br from-[#281624] via-[#171722] to-[#111118] flex items-center justify-center">
-                  <div className="w-28 h-28 rounded-full bg-[#F43F8E]/15 border border-[#F43F8E]/35 flex items-center justify-center">
-                    <span className="font-display text-4xl font-extrabold text-[#FF8FB8]">
+                  <div className="w-28 h-28 rounded-full bg-[var(--accent-tint)] border border-[var(--accent-border)] flex items-center justify-center">
+                    <span className="font-display text-4xl font-extrabold text-[var(--accent-soft)]">
                       {(featuredUser.displayName || featuredUser.username || 'O')
                         .charAt(0)
                         .toUpperCase()}
@@ -553,7 +553,7 @@ export function ExploreView({
               )}
 
               {/* Contrast Scrim */}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#09090D] via-[#09090D]/35 to-black/20 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-primary)] via-[var(--bg-primary)]/35 to-black/20 pointer-events-none" />
 
               {/* Top Bar inside Card: Real Online Indicator (only when genuine Firestore presence confirms online) */}
               <div className="relative z-10 p-4 flex items-center justify-between gap-2">
@@ -561,7 +561,7 @@ export function ExploreView({
                   {deckUsers.length} {deckUsers.length === 1 ? 'person' : 'people'}
                 </span>
                 {presenceMap[featuredUser.uid] === true && (
-                  <span className="px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                  <span className="px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-[var(--border-color)] text-xs font-semibold text-white inline-flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
                     Online
                   </span>
@@ -576,7 +576,7 @@ export function ExploreView({
                   className="text-left min-w-0 flex-1"
                 >
                   <div className="flex items-center gap-2">
-                    <h2 className="font-display text-2xl font-extrabold text-white truncate">
+                    <h2 className="font-display text-2xl font-extrabold text-[var(--text-primary)] truncate">
                       {featuredUser.displayName}
                     </h2>
                     {featuredUser.isPrivate && (
@@ -589,7 +589,7 @@ export function ExploreView({
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-[#FF6AA8]" />
+                          <MapPin className="w-3 h-3 text-[var(--accent-soft)]" />
                           {featuredUser.location}
                         </span>
                       </>
@@ -605,7 +605,7 @@ export function ExploreView({
                       {featuredUser.interests.slice(0, 4).map((int) => (
                         <span
                           key={int}
-                          className="px-2.5 py-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 text-[11px] font-medium text-white/95"
+                          className="px-2.5 py-1 rounded-xl bg-black/55 backdrop-blur-md border border-[var(--border-color)] text-[11px] font-medium text-white/95"
                         >
                           {int}
                         </span>
@@ -625,8 +625,8 @@ export function ExploreView({
                   }
                   className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
                     followingIds.has(featuredUser.uid)
-                      ? 'bg-[#F43F8E] text-white shadow-lg shadow-pink-500/40'
-                      : 'bg-white text-[#F43F8E] hover:scale-105 shadow-lg'
+                      ? 'bg-[var(--accent-primary)] text-[var(--button-primary-text)] shadow-lg shadow-pink-500/40'
+                      : 'bg-white text-[var(--accent-primary)] hover:scale-105 shadow-lg'
                   }`}
                 >
                   <Heart
@@ -644,7 +644,7 @@ export function ExploreView({
                 onClick={() => handleSkipUser(featuredUser.uid)}
                 aria-label="Skip person"
                 title="Skip"
-                className="w-14 h-14 rounded-full bg-[#181822] border border-white/10 text-white hover:bg-[#222230] flex items-center justify-center transition-transform active:scale-95 shadow-lg"
+                className="w-14 h-14 rounded-full bg-[var(--hover-background)] border border-[var(--border-color)] text-white hover:bg-[var(--active-surface)] flex items-center justify-center transition-transform active:scale-95 shadow-lg"
               >
                 <X className="w-6 h-6" />
               </button>
@@ -658,8 +658,8 @@ export function ExploreView({
                 title={savedProfileIds.includes(featuredUser.uid) ? 'Saved' : 'Save'}
                 className={`w-14 h-14 rounded-full border flex items-center justify-center transition-transform active:scale-95 shadow-lg ${
                   savedProfileIds.includes(featuredUser.uid)
-                    ? 'bg-[#F43F8E]/20 border-[#F43F8E] text-[#FF8FB8]'
-                    : 'bg-[#181822] border-white/10 text-white hover:bg-[#222230]'
+                    ? 'bg-[var(--accent-tint-strong)] border-[var(--accent-primary)] text-[var(--accent-soft)]'
+                    : 'bg-[var(--hover-background)] border-[var(--border-color)] text-white hover:bg-[var(--active-surface)]'
                 }`}
               >
                 <Bookmark
@@ -689,9 +689,9 @@ export function ExploreView({
 
       {/* TAB 2: ALL REGISTERED PEOPLE GRID */}
       {tab === 'people' && (
-        <section className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-5 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
+        <section className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-5 shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]">
           <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="font-display text-sm font-bold text-white">
+            <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">
               Registered People ({matchingUsers.length})
             </h2>
             {onRefreshUsers && (
@@ -699,7 +699,7 @@ export function ExploreView({
                 type="button"
                 onClick={() => void handleManualRefresh()}
                 disabled={refreshing}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF6AA8] hover:underline disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-soft)] hover:underline disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 Refresh
@@ -708,16 +708,16 @@ export function ExploreView({
           </div>
 
           {isPeopleBusy && matchingUsers.length === 0 ? (
-            <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#9A98A8]">
-              <Loader2 className="w-4 h-4 text-[#F43F8E] animate-spin" />
+            <div className="py-10 flex items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
+              <Loader2 className="w-4 h-4 text-[var(--accent-primary)] animate-spin" />
               <span>Loading registered people...</span>
             </div>
           ) : matchingUsers.length === 0 ? (
             <div className="py-8 text-center">
-              <p className="text-sm font-medium text-white">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
                 {term ? 'No matching people found' : 'No other registered users yet'}
               </p>
-              <p className="mt-1 text-xs text-[#9A98A8]">
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
                 {term
                   ? `No ORBIT profiles matched "${searchQuery}".`
                   : 'Real registered ORBIT members will appear here automatically.'}
@@ -733,7 +733,7 @@ export function ExploreView({
                 return (
                   <div
                     key={u.uid}
-                    className="p-3.5 rounded-2xl border border-white/[0.08] bg-[#191923] flex items-start justify-between gap-2.5 hover:border-[#F43F8E]/45 transition-colors"
+                    className="p-3.5 rounded-2xl border border-[var(--border-color)] bg-[#191923] flex items-start justify-between gap-2.5 hover:border-[var(--accent-border)] transition-colors"
                   >
                     <button
                       type="button"
@@ -751,16 +751,16 @@ export function ExploreView({
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <p className="text-sm font-semibold text-white truncate hover:text-[#FF8FB8]">
+                          <p className="text-sm font-semibold text-[var(--text-primary)] truncate hover:text-[var(--accent-soft)]">
                             {u.displayName}
                           </p>
                           {u.isPrivate && (
-                            <Lock className="w-3 h-3 text-[#9A98A8] shrink-0" />
+                            <Lock className="w-3 h-3 text-[var(--text-secondary)] shrink-0" />
                           )}
                         </div>
-                        <p className="text-xs text-[#9A98A8] truncate">@{u.username}</p>
+                        <p className="text-xs text-[var(--text-secondary)] truncate">@{u.username}</p>
                         {u.bio ? (
-                          <p className="mt-1 text-xs text-[#9A98A8] line-clamp-2 leading-relaxed">
+                          <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
                             {u.bio}
                           </p>
                         ) : u.interests.length > 0 ? (
@@ -777,7 +777,7 @@ export function ExploreView({
                         disabled={chatting}
                         title={`Message @${u.username}`}
                         onClick={() => void handleConnectAndMessage(u)}
-                        className="w-9 h-9 rounded-xl border border-white/[0.08] bg-[#13131A] hover:bg-[#F43F8E]/15 text-[#9A98A8] hover:text-[#FF8FB8] flex items-center justify-center transition-colors disabled:opacity-60"
+                        className="w-9 h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-[var(--accent-tint)] text-[var(--text-secondary)] hover:text-[var(--accent-soft)] flex items-center justify-center transition-colors disabled:opacity-60"
                       >
                         {chatting ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -791,7 +791,7 @@ export function ExploreView({
                         onClick={() => void handleToggleFollow(u.uid, isFollowing)}
                         className={`px-3 py-2 rounded-xl text-xs font-semibold shrink-0 transition-colors disabled:opacity-60 ${
                           isFollowing
-                            ? 'border border-white/10 bg-[#13131A] text-white hover:bg-white/5 inline-flex items-center gap-1'
+                            ? 'border border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-white/5 inline-flex items-center gap-1'
                             : 'orbit-gradient-btn text-white inline-flex items-center gap-1'
                         }`}
                       >
@@ -815,9 +815,9 @@ export function ExploreView({
       {(tab === 'trending' || tab === 'discussions') && (
         <div className="space-y-4">
           {communities.length > 0 && (
-            <div className="bg-[#13131A] border border-white/[0.08] rounded-3xl p-4">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-3xl p-4">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display text-xs font-bold uppercase tracking-wider text-[#9A98A8]">
+                <h2 className="font-display text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                   Active Communities
                 </h2>
               </div>
@@ -827,10 +827,10 @@ export function ExploreView({
                     key={c.id}
                     type="button"
                     onClick={() => onOpenCommunity(c.id)}
-                    className="px-3.5 py-2 rounded-2xl bg-[#1A1A24] border border-white/[0.07] hover:border-[#F43F8E]/45 text-left shrink-0 transition-colors"
+                    className="px-3.5 py-2 rounded-2xl bg-[var(--bg-card-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-border)] text-left shrink-0 transition-colors"
                   >
-                    <p className="text-xs font-semibold text-white whitespace-nowrap">{c.name}</p>
-                    <p className="text-[11px] text-[#FF8FB8] tabular-nums inline-flex items-center gap-1">
+                    <p className="text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">{c.name}</p>
+                    <p className="text-[11px] text-[var(--accent-soft)] tabular-nums inline-flex items-center gap-1">
                       <Users className="w-3 h-3" />
                       {c.membersCount}
                     </p>
@@ -864,13 +864,13 @@ export function ExploreView({
           ) : (
             <section className="space-y-4">
               <div className="flex items-center justify-between px-1">
-                <h2 className="font-display text-sm font-bold text-white inline-flex items-center gap-1.5">
-                  {tab === 'trending' && <Flame className="w-4 h-4 text-[#F43F8E]" />}
+                <h2 className="font-display text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                  {tab === 'trending' && <Flame className="w-4 h-4 text-[var(--accent-primary)]" />}
                   <span>
                     {tab === 'trending' ? 'Trending Discussions' : 'Public Conversations'}
                   </span>
                 </h2>
-                <span className="text-xs text-[#9A98A8] tabular-nums">
+                <span className="text-xs text-[var(--text-secondary)] tabular-nums">
                   {displayedDiscussions.length}{' '}
                   {displayedDiscussions.length === 1 ? 'post' : 'posts'}
                 </span>

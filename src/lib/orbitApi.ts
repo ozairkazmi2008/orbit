@@ -24,6 +24,7 @@ import {
   deleteAuthorizedChatMedia,
   uploadOrbitChatMedia,
 } from './media';
+import { attributeReferralAfterAuth } from './referralApi';
 import {
   extractHashtags,
   extractMentions,
@@ -187,14 +188,20 @@ export async function ensureUserProfileForAuthUser(
   // Account authenticated in Firebase Auth (e.g. Google Sign-In) without a Firestore profile yet
   let pendingName = '';
   let pendingUsername = '';
+  let pendingReferralCode = '';
   try {
     const raw =
       localStorage.getItem(`orbit_pending_reg_${authUser.uid}`) ||
       sessionStorage.getItem(`orbit_pending_reg_${authUser.uid}`);
     if (raw) {
-      const parsed = JSON.parse(raw) as { displayName?: string; username?: string };
+      const parsed = JSON.parse(raw) as {
+        displayName?: string;
+        username?: string;
+        referralCode?: string;
+      };
       pendingName = (parsed.displayName || '').trim();
       pendingUsername = normalizeUsername(parsed.username || '');
+      pendingReferralCode = (parsed.referralCode || '').trim();
     }
   } catch {
     // Ignore storage parse issues
@@ -397,6 +404,18 @@ export async function claimUsernameAndCreateProfile(params: {
 
   const created = await getUserPublic(params.uid);
   if (!created) throw new Error('Profile creation could not be confirmed.');
+  // Attribute referral on first verified signup (never overwrites existing attribution)
+  let pendingCode = '';
+  try {
+    const raw = localStorage.getItem(`orbit_pending_reg_${params.uid}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { referralCode?: string };
+      pendingCode = parsed.referralCode || '';
+    }
+  } catch {
+    // ignore parse error
+  }
+  void attributeReferralAfterAuth(created, pendingCode || undefined);
   return created;
 }
 

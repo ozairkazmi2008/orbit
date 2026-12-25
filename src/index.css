@@ -1,36 +1,104 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --orbit-bg: #09090D;
-  --orbit-surface: #13131A;
-  --orbit-surface-elevated: #1A1A24;
-  --orbit-bg-secondary: #15151E;
-  --orbit-text: #F8F8FA;
-  --orbit-text-secondary: #9A98A8;
-  --orbit-brand: #F43F8E;
-  --orbit-brand-hover: #E02878;
-  --orbit-brand-soft: #FF6AA8;
-  --orbit-accent-light: rgba(244, 63, 142, 0.16);
-  --orbit-peach: #FF8FB8;
-  --orbit-border: rgba(255, 255, 255, 0.085);
+  /* Core Semantic Theme Tokens (exact match to original ORBIT Default) */
+  --bg-primary: #09090D;
+  --bg-secondary: #15151E;
+  --bg-card: #13131A;
+  --bg-card-solid: #13131A;
+  --bg-card-elevated: #1A1A24;
+  --bg-sidebar: #0E0E14;
+  --text-primary: #F8F8FA;
+  --text-secondary: #9A98A8;
+  --text-body: #C6C4D2;
+  --text-muted: #7D7B8E;
+  --accent-primary: #F43F8E;
+  --accent-secondary: #EC2678;
+  --accent-hover: #E02878;
+  --accent-soft: #FF7EB6;
+  --accent-contrast: #FFFFFF;
+  --accent-tint: rgba(244, 63, 142, 0.16);
+  --accent-tint-strong: rgba(244, 63, 142, 0.24);
+  --accent-border: rgba(244, 63, 142, 0.36);
+  --border-color: rgba(255, 255, 255, 0.085);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --button-primary: #F43F8E;
+  --button-primary-text: #FFFFFF;
+  --button-secondary: #15151E;
+  --button-secondary-text: #F8F8FA;
+  --input-background: #16161F;
+  --hover-background: #1E1E2A;
+  --active-surface: #222230;
+  --subtle-overlay: rgba(255, 255, 255, 0.04);
+  --subtle-overlay-strong: rgba(255, 255, 255, 0.07);
+  --shadow-color: rgba(0, 0, 0, 0.65);
+  --card-shadow: 0 10px 28px -16px rgba(0, 0, 0, 0.6);
+  --card-radius: 18px;
+  --control-radius: 12px;
+  --card-backdrop: none;
+  --gradient-primary: linear-gradient(135deg, #FF559F 0%, #EC2678 100%);
+  --button-shadow: 0 8px 24px -6px rgba(244, 63, 142, 0.55);
+  --accent-glow: none;
+  --modal-background: #13131A;
+  --icon-color: #FF7EB6;
+  --bg-effect-layer: none;
+  --motion-duration: 210ms;
+  --density-pad: 1.25rem;
+  --density-gap: 1.25rem;
+  --status-success: #34D399;
+  --status-warning: #FBBF24;
+  --status-error: #F87171;
+  --status-info: #38BDF8;
+
+  /* Legacy --orbit-* aliases */
+  --orbit-bg: var(--bg-primary);
+  --orbit-surface: var(--bg-card);
+  --orbit-surface-elevated: var(--bg-card-elevated);
+  --orbit-bg-secondary: var(--bg-secondary);
+  --orbit-text: var(--text-primary);
+  --orbit-text-secondary: var(--text-secondary);
+  --orbit-brand: var(--accent-primary);
+  --orbit-brand-hover: var(--accent-hover);
+  --orbit-brand-soft: var(--accent-soft);
+  --orbit-accent-light: var(--accent-tint);
+  --orbit-peach: var(--accent-soft);
+  --orbit-border: var(--border-color);
 }
 
 @layer base {
   html {
     font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    color: var(--orbit-text);
-    background-color: var(--orbit-bg);
+    color: var(--text-primary);
+    background-color: var(--bg-primary);
     color-scheme: dark;
   }
 
   body {
-    background-color: var(--orbit-bg);
-    color: var(--orbit-text);
+    background-color: var(--bg-primary);
+    background-image: var(--bg-effect-layer);
+    background-attachment: fixed;
+    background-size: cover;
+    background-position: center;
+    color: var(--text-primary);
+    transition: background-color var(--motion-duration) cubic-bezier(0.16, 1, 0.3, 1),
+      color var(--motion-duration) cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Preserve clean light/dark native selection styling */
+  ::selection {
+    background-color: var(--accent-tint-strong);
+    color: var(--text-primary);
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     letter-spacing: -0.015em;
+  }
+
+  .font-mafia-display {
+    font-family: "Cinzel", Georgia, serif;
   }
 
   button, a, [role="button"] {
@@ -42,9 +110,62 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid var(--orbit-brand);
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
+
+  /* Smooth color adaptation on form controls */
+  input, textarea, select {
+    color-scheme: inherit;
+  }
+}
+
+/* Global Theme Surface & Card Appearance Integration */
+[data-card-style="glass"] .orbit-theme-card {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+[data-card-style="sharp"] .orbit-theme-card {
+  border-radius: 4px !important;
+}
+
+[data-card-style="smooth"] .orbit-theme-card {
+  border-radius: 12px !important;
+}
+
+[data-high-contrast="true"] {
+  --orbit-border: var(--border-strong);
+}
+
+[data-high-contrast="true"] button,
+[data-high-contrast="true"] a,
+[data-high-contrast="true"] input,
+[data-high-contrast="true"] select,
+[data-high-contrast="true"] textarea {
+  border-color: var(--border-strong);
+}
+
+/* Compact Density Adjustments */
+[data-density="compact"] main {
+  --tw-space-y-reverse: 0;
+}
+
+[data-density="compact"] .orbit-theme-card {
+  padding: 0.875rem !important;
+}
+
+[data-density="compact"] aside nav button {
+  padding-top: 0.375rem !important;
+  padding-bottom: 0.375rem !important;
+}
+
+/* Motion Preference Overrides */
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
 }
 
 .tabular-nums {
@@ -60,17 +181,60 @@
 }
 
 .orbit-gradient-btn {
-  background: linear-gradient(135deg, #FF559F 0%, #EC2678 100%);
-  box-shadow: 0 8px 24px -6px rgba(244, 63, 142, 0.55);
+  background: var(--gradient-primary);
+  color: var(--button-primary-text) !important;
+  box-shadow: var(--button-shadow);
+  transition: transform var(--motion-duration) cubic-bezier(0.16, 1, 0.3, 1),
+    filter var(--motion-duration) cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow var(--motion-duration) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .orbit-gradient-btn:hover {
-  background: linear-gradient(135deg, #FF66AA 0%, #F43F8E 100%);
+  filter: brightness(1.08);
 }
 
 .orbit-card {
-  background-color: var(--orbit-surface);
-  border: 1px solid var(--orbit-border);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  backdrop-filter: var(--card-backdrop);
+  -webkit-backdrop-filter: var(--card-backdrop);
+}
+
+/* Theme Studio Dedicated Dark Shell (always crisp and elegant) */
+.theme-studio-shell {
+  --studio-bg: #0B0C12;
+  --studio-surface: #12141E;
+  --studio-elevated: #181B28;
+  --studio-border: rgba(255, 255, 255, 0.09);
+  --studio-text: #F4F5F8;
+  --studio-muted: #98A0B3;
+  background:
+    radial-gradient(ellipse 75% 40% at 10% 0%, rgba(124, 58, 237, 0.14) 0%, transparent 60%),
+    radial-gradient(ellipse 65% 45% at 92% 10%, rgba(244, 63, 142, 0.12) 0%, transparent 58%),
+    var(--studio-bg);
+  color: var(--studio-text);
+  border: 1px solid var(--studio-border);
+  box-shadow: 0 28px 70px -28px rgba(0, 0, 0, 0.72);
+}
+
+.theme-studio-card {
+  background-color: rgba(20, 22, 33, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.theme-studio-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.theme-studio-card-active {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 1px var(--accent-primary), 0 18px 42px -20px var(--accent-tint-strong);
 }
 
 @keyframes orbit-ring-spin {
@@ -144,6 +308,17 @@
   }
 }
 
+@keyframes orbit-modal-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 .orbit-ring-spin {
   transform-box: fill-box;
   transform-origin: center;
@@ -169,11 +344,15 @@
 }
 
 .orbit-fade-up {
-  animation: orbit-fade-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: orbit-fade-up var(--motion-duration) cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .orbit-bubble-in {
   animation: orbit-bubble-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.orbit-modal-zoom {
+  animation: orbit-modal-zoom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .pb-safe {
@@ -186,5 +365,3 @@
     transition-duration: 0.01ms !important;
   }
 }
-
-

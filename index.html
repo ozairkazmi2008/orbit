@@ -30,11 +30,33 @@
       }
     </script>
     <meta name="theme-color" content="#09090D" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('orbit_theme_css_cache_v2');
+          if (!raw) return;
+          var cache = JSON.parse(raw);
+          if (!cache || typeof cache !== 'object' || !cache.vars) return;
+          var root = document.documentElement;
+          for (var k in cache.vars) {
+            if (Object.prototype.hasOwnProperty.call(cache.vars, k) && k.indexOf('--') === 0 && typeof cache.vars[k] === 'string') {
+              root.style.setProperty(k, cache.vars[k]);
+            }
+          }
+          var isDark = cache.isDark !== false;
+          root.dataset.themeMode = isDark ? 'dark' : 'light';
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta && cache.bgPrimary) meta.setAttribute('content', cache.bgPrimary);
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#09090D] text-[#F8F8FA] antialiased selection:bg-[#F43F8E]/25 selection:text-[#FF8FB8]">
+  <body class="bg-[var(--bg-primary)] text-[var(--text-primary)] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     

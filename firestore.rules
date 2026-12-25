@@ -362,7 +362,7 @@ service cloud.firestore {
       data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
       isValidUsername(data.actorUsername) &&
       isValidMediaUrl(data.actorAvatar) &&
-      data.type in ['follow', 'like', 'comment', 'reply', 'mention', 'community_invite', 'community_request', 'message', 'snap', 'snap_screenshot'] &&
+      data.type in ['follow', 'like', 'comment', 'reply', 'mention', 'community_invite', 'community_request', 'message', 'snap', 'snap_screenshot', 'referral'] &&
       data.targetId is string && data.targetId.size() <= 260 &&
       data.targetPreview is string && data.targetPreview.size() <= 160 &&
       data.read is bool &&
@@ -397,6 +397,129 @@ service cloud.firestore {
         data.details is string && data.details.size() <= 1000 &&
         data.status == 'open' &&
         data.createdAt is timestamp;
+    }
+
+    // REFERRAL SYSTEM HELPERS
+    function isValidReferralCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9]{4,16}$');
+    }
+
+    function isValidMonthKey(key) {
+      return key is string && key.size() == 7 && key.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidRewardKey(key) {
+      return key in [
+        'starter_badge',
+        'exclusive_frame',
+        'exclusive_theme',
+        'golden_creator',
+        'vip_decoration',
+        'legendary_ambassador'
+      ];
+    }
+
+    function isValidReferralCodeDoc(data, code) {
+      return data.keys().hasAll([
+        'code', 'uid', 'username', 'displayName', 'avatarUrl',
+        'visitsCount', 'invitesSentCount', 'totalReferrals', 'verifiedReferrals',
+        'monthKey', 'monthlyVerifiedReferrals', 'unlockedRewards',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'code', 'uid', 'username', 'displayName', 'avatarUrl',
+        'visitsCount', 'invitesSentCount', 'totalReferrals', 'verifiedReferrals',
+        'monthKey', 'monthlyVerifiedReferrals', 'unlockedRewards',
+        'createdAt', 'updatedAt'
+      ]) &&
+        data.code == code &&
+        isValidReferralCode(data.code) &&
+        isValidId(data.uid) &&
+        isValidUsername(data.username) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        isValidMediaUrl(data.avatarUrl) &&
+        data.visitsCount is int && data.visitsCount >= 0 &&
+        data.invitesSentCount is int && data.invitesSentCount >= 0 &&
+        data.totalReferrals is int && data.totalReferrals >= 0 &&
+        data.verifiedReferrals is int && data.verifiedReferrals >= 0 &&
+        data.verifiedReferrals <= data.totalReferrals &&
+        isValidMonthKey(data.monthKey) &&
+        data.monthlyVerifiedReferrals is int && data.monthlyVerifiedReferrals >= 0 &&
+        data.unlockedRewards is list && data.unlockedRewards.size() <= 6 &&
+        data.unlockedRewards.hasOnly([
+          'starter_badge',
+          'exclusive_frame',
+          'exclusive_theme',
+          'golden_creator',
+          'vip_decoration',
+          'legendary_ambassador'
+        ]) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function rewardsMatchVerifiedCount(rewards, verifiedCount) {
+      return (!('starter_badge' in rewards) || verifiedCount >= 1) &&
+        (!('exclusive_frame' in rewards) || verifiedCount >= 3) &&
+        (!('exclusive_theme' in rewards) || verifiedCount >= 5) &&
+        (!('golden_creator' in rewards) || verifiedCount >= 10) &&
+        (!('vip_decoration' in rewards) || verifiedCount >= 20) &&
+        (!('legendary_ambassador' in rewards) || verifiedCount >= 50);
+    }
+
+    function isValidReferral(data, refereeUid) {
+      return data.keys().hasAll([
+        'refereeUid', 'refereeUsername', 'refereeDisplayName', 'refereeAvatar',
+        'referrerUid', 'code', 'monthKey', 'status', 'createdAt', 'verifiedAt'
+      ]) && data.keys().hasOnly([
+        'refereeUid', 'refereeUsername', 'refereeDisplayName', 'refereeAvatar',
+        'referrerUid', 'code', 'monthKey', 'status', 'createdAt', 'verifiedAt'
+      ]) &&
+        data.refereeUid == refereeUid &&
+        isValidId(data.refereeUid) &&
+        isValidUsername(data.refereeUsername) &&
+        data.refereeDisplayName is string && data.refereeDisplayName.size() >= 1 && data.refereeDisplayName.size() <= 60 &&
+        isValidMediaUrl(data.refereeAvatar) &&
+        isValidId(data.referrerUid) &&
+        data.referrerUid != data.refereeUid &&
+        isValidReferralCode(data.code) &&
+        isValidMonthKey(data.monthKey) &&
+        data.status in ['pending', 'verified'] &&
+        data.createdAt is timestamp &&
+        data.verifiedAt is timestamp;
+    }
+
+    function isValidReferralInvite(data, inviteId) {
+      return data.keys().hasAll([
+        'id', 'referrerUid', 'code', 'channel', 'targetHint', 'status', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'referrerUid', 'code', 'channel', 'targetHint', 'status', 'createdAt'
+      ]) &&
+        data.id == inviteId &&
+        isValidId(data.referrerUid) &&
+        isValidReferralCode(data.code) &&
+        data.channel in [
+          'whatsapp', 'instagram', 'telegram', 'facebook',
+          'copy_link', 'native_share', 'direct_invite'
+        ] &&
+        data.targetHint is string && data.targetHint.size() <= 80 &&
+        data.status in ['pending', 'accepted'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralReward(data, rewardId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'code', 'rewardKey', 'milestone', 'title', 'rewardType', 'unlockedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'uid', 'code', 'rewardKey', 'milestone', 'title', 'rewardType', 'unlockedAt'
+      ]) &&
+        data.id == rewardId &&
+        isValidId(data.uid) &&
+        isValidReferralCode(data.code) &&
+        isValidRewardKey(data.rewardKey) &&
+        data.milestone in [1, 3, 5, 10, 20, 50] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.rewardType in ['badge', 'frame', 'theme', 'decoration'] &&
+        data.unlockedAt is timestamp;
     }
 
     // USERS (Public profile, zero PII)
@@ -923,6 +1046,129 @@ service cloud.firestore {
         isValidReport(incoming(), reportId) &&
         incoming().reporterId == request.auth.uid &&
         incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // REFERRAL CODES (Public non-PII stats, leaderboard counters & badges)
+    match /referralCodes/{code} {
+      allow get: if isValidReferralCode(code);
+      allow list: if true;
+      allow create: if isVerified() &&
+        isValidReferralCode(code) &&
+        isValidReferralCodeDoc(incoming(), code) &&
+        incoming().uid == request.auth.uid &&
+        incoming().visitsCount == 0 &&
+        incoming().invitesSentCount == 0 &&
+        incoming().totalReferrals == 0 &&
+        incoming().verifiedReferrals == 0 &&
+        incoming().monthlyVerifiedReferrals == 0 &&
+        incoming().unlockedRewards.size() == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidReferralCode(code) &&
+        isValidReferralCodeDoc(incoming(), code) &&
+        incoming().code == existing().code &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner updates profile metadata, invite count, month rotation, or earned rewards
+          (existing().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'displayName', 'avatarUrl',
+              'invitesSentCount', 'unlockedRewards',
+              'monthKey', 'monthlyVerifiedReferrals', 'updatedAt'
+            ]) &&
+            incoming().invitesSentCount >= existing().invitesSentCount &&
+            incoming().invitesSentCount <= existing().invitesSentCount + 1 &&
+            rewardsMatchVerifiedCount(incoming().unlockedRewards, existing().verifiedReferrals) &&
+            (incoming().monthKey == existing().monthKey
+              ? incoming().monthlyVerifiedReferrals == existing().monthlyVerifiedReferrals
+              : incoming().monthlyVerifiedReferrals == 0)) ||
+          // Action 2: Verified referee atomically records a first-time referral attribution
+          (existing().uid != request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalReferrals', 'verifiedReferrals', 'monthlyVerifiedReferrals',
+              'monthKey', 'visitsCount', 'updatedAt'
+            ]) &&
+            incoming().totalReferrals == existing().totalReferrals + 1 &&
+            incoming().verifiedReferrals == existing().verifiedReferrals + 1 &&
+            (incoming().monthKey == existing().monthKey
+              ? incoming().monthlyVerifiedReferrals == existing().monthlyVerifiedReferrals + 1
+              : incoming().monthlyVerifiedReferrals == 1) &&
+            incoming().visitsCount >= existing().visitsCount &&
+            incoming().visitsCount <= existing().visitsCount + 1 &&
+            !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == existing().uid &&
+            getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.code == code) ||
+          // Action 3: Signed-in verified visitor logs a link visit on another user's code
+          (existing().uid != request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['visitsCount', 'updatedAt']) &&
+            incoming().visitsCount == existing().visitsCount + 1)
+        );
+      allow delete: if false;
+    }
+
+    // REFERRALS (Immutable attribution keyed by refereeUid — cannot be overwritten)
+    match /referrals/{refereeUid} {
+      allow get: if isSignedIn() && isValidId(refereeUid) && (
+        request.auth.uid == refereeUid ||
+        (resource != null && existing().referrerUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        existing().referrerUid == request.auth.uid ||
+        existing().refereeUid == request.auth.uid
+      );
+      allow create: if isVerified() &&
+        isValidId(refereeUid) &&
+        isOwner(refereeUid) &&
+        isValidReferral(incoming(), refereeUid) &&
+        incoming().referrerUid != request.auth.uid &&
+        incoming().status == 'verified' &&
+        incoming().createdAt == request.time &&
+        incoming().verifiedAt == request.time &&
+        exists(/databases/$(database)/documents/referralCodes/$(incoming().code)) &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.uid == incoming().referrerUid;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // REFERRAL INVITES (Sent / pending invitation tracking per referrer)
+    match /referralInvites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && existing().referrerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().referrerUid == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(inviteId) &&
+        isValidReferralInvite(incoming(), inviteId) &&
+        incoming().referrerUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(inviteId) &&
+        existing().referrerUid == request.auth.uid &&
+        isValidReferralInvite(incoming(), inviteId) &&
+        incoming().id == existing().id &&
+        incoming().referrerUid == existing().referrerUid &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isSignedIn() && isValidId(inviteId) && existing().referrerUid == request.auth.uid;
+    }
+
+    // REFERRAL REWARDS (Earned milestone unlock history log)
+    match /referralRewards/{rewardId} {
+      allow get: if isSignedIn() && isValidId(rewardId) && existing().uid == request.auth.uid;
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(rewardId) &&
+        isValidReferralReward(incoming(), rewardId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().unlockedAt == request.time &&
+        exists(/databases/$(database)/documents/referralCodes/$(incoming().code)) &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.uid == request.auth.uid &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.verifiedReferrals >= incoming().milestone;
       allow update: if false;
       allow delete: if false;
     }

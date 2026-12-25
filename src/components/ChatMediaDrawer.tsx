@@ -32,27 +32,27 @@ export function ChatMediaDrawer({
   const documents = messages.filter((m) => m.messageType === 'document' && m.mediaUrl);
 
   return (
-    <div className="absolute inset-0 z-20 sm:static sm:z-auto w-full sm:w-80 border-l border-white/[0.08] bg-[#13131A] flex flex-col min-h-0 shrink-0">
-      <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
-        <h2 className="font-display text-sm font-bold text-[#F8F8FA]">Media &amp; Files</h2>
+    <div className="absolute inset-0 z-20 sm:static sm:z-auto w-full sm:w-80 border-l border-[var(--border-color)] bg-[var(--bg-card)] flex flex-col min-h-0 shrink-0">
+      <div className="px-4 py-3.5 border-b border-[var(--border-color)] flex items-center justify-between">
+        <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">Media &amp; Files</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close media drawer"
-          className="p-1 rounded-xl text-[#9A98A8] hover:text-[#F8F8FA] hover:bg-white/[0.06]"
+          className="p-1 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--subtle-overlay-strong)]"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="p-2 border-b border-white/[0.08] grid grid-cols-3 gap-1 bg-[#181822]">
+      <div className="p-2 border-b border-[var(--border-color)] grid grid-cols-3 gap-1 bg-[var(--hover-background)]">
         <button
           type="button"
           onClick={() => setTab('photos')}
           className={`py-1.5 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors ${
             tab === 'photos'
-              ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
-              : 'text-[#9A98A8] hover:text-[#F8F8FA]'
+              ? 'bg-[var(--accent-tint-strong)] text-[var(--accent-soft)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <ImageIcon className="w-3.5 h-3.5" />
@@ -63,8 +63,8 @@ export function ChatMediaDrawer({
           onClick={() => setTab('videos')}
           className={`py-1.5 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors ${
             tab === 'videos'
-              ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
-              : 'text-[#9A98A8] hover:text-[#F8F8FA]'
+              ? 'bg-[var(--accent-tint-strong)] text-[var(--accent-soft)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Film className="w-3.5 h-3.5" />
@@ -75,8 +75,8 @@ export function ChatMediaDrawer({
           onClick={() => setTab('documents')}
           className={`py-1.5 px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors ${
             tab === 'documents'
-              ? 'bg-[#F43F8E]/20 text-[#FF7EB6]'
-              : 'text-[#9A98A8] hover:text-[#F8F8FA]'
+              ? 'bg-[var(--accent-tint-strong)] text-[var(--accent-soft)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <FileText className="w-3.5 h-3.5" />
@@ -87,7 +87,7 @@ export function ChatMediaDrawer({
       <div className="flex-1 overflow-y-auto p-3">
         {tab === 'photos' &&
           (photos.length === 0 ? (
-            <p className="text-xs text-[#9A98A8] text-center py-8">
+            <p className="text-xs text-[var(--text-secondary)] text-center py-8">
               No photos shared in this conversation yet.
             </p>
           ) : (
@@ -95,7 +95,7 @@ export function ChatMediaDrawer({
               {photos.map((m) => (
                 <div
                   key={m.id}
-                  className="relative group rounded-xl overflow-hidden border border-white/[0.08] aspect-square bg-[#181822]"
+                  className="relative group rounded-xl overflow-hidden border border-[var(--border-color)] aspect-square bg-[var(--hover-background)]"
                 >
                   <AuthenticatedChatImage
                     mediaUrl={m.mediaUrl!}
@@ -120,7 +120,7 @@ export function ChatMediaDrawer({
 
         {tab === 'videos' &&
           (videos.length === 0 ? (
-            <p className="text-xs text-[#9A98A8] text-center py-8">
+            <p className="text-xs text-[var(--text-secondary)] text-center py-8">
               No videos shared in this conversation yet.
             </p>
           ) : (
@@ -128,20 +128,20 @@ export function ChatMediaDrawer({
               {videos.map((m) => (
                 <div
                   key={m.id}
-                  className="rounded-xl border border-white/[0.08] p-2 bg-[#181822] space-y-1.5"
+                  className="rounded-xl border border-[var(--border-color)] p-2 bg-[var(--hover-background)] space-y-1.5"
                 >
                   <AuthenticatedChatVideo
                     mediaUrl={m.mediaUrl!}
                     className="w-full rounded-lg max-h-48 bg-black"
                   />
                   <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[11px] font-medium text-[#F8F8FA] truncate">
+                    <span className="text-[11px] font-medium text-[var(--text-primary)] truncate">
                       {m.mediaName || 'Video clip'}
                     </span>
                     <button
                       type="button"
                       onClick={() => void downloadChatMedia(m.mediaUrl!, m.mediaName || 'video.mp4')}
-                      className="text-[#FF7EB6] hover:text-[#F43F8E] p-1"
+                      className="text-[var(--accent-soft)] hover:text-[var(--accent-primary)] p-1"
                       aria-label="Download video"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -154,7 +154,7 @@ export function ChatMediaDrawer({
 
         {tab === 'documents' &&
           (documents.length === 0 ? (
-            <p className="text-xs text-[#9A98A8] text-center py-8">
+            <p className="text-xs text-[var(--text-secondary)] text-center py-8">
               No documents or files shared in this conversation yet.
             </p>
           ) : (
